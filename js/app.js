@@ -2569,6 +2569,22 @@
         } catch (_) {
           showToast('Nem sikerült megnyitni a fájlt.');
         }
+      } else if (msg.startsWith('UPDATE_STATUS:')) {
+        const st = msg.slice(14);
+        if (st.startsWith('UPDATE:')) {
+          const parts = st.slice(7).split('|');
+          const newVer = parts[0] || '';
+          const oldVer = parts[1] || '';
+          const notes = parts[2] || 'Új fejlesztések és hibajavítások.';
+          document.getElementById('update-modal-title').textContent = `Új MatLap verzió: v${newVer} (jelenlegi: v${oldVer})`;
+          document.getElementById('update-modal-notes').textContent = notes;
+          document.getElementById('update-modal').classList.remove('hidden');
+        } else if (st.startsWith('UP_TO_DATE:')) {
+          if (manualUpdateCheck) showToast(`A MatLap naprakész! (v${st.slice(11)})`);
+        } else if (st.startsWith('ERR:')) {
+          if (manualUpdateCheck) showToast('⚠ Frissítés ellenőrzési hiba: ' + st.slice(4));
+        }
+        manualUpdateCheck = false;
       } else if (msg.startsWith('PDF_DONE:')) {
         finishPdfExportCleanup();
         const res = msg.slice(9);
@@ -2970,6 +2986,28 @@
     }
   });
 
+  let manualUpdateCheck = false;
+  const $updateModal = document.getElementById('update-modal');
+
+  document.getElementById('btn-check-update').addEventListener('click', () => {
+    $viewPopover.classList.add('hidden');
+    if (!hasNativeBridge()) {
+      showToast('A frissítés keresése a Desktop MatLap.exe alkalmazásban működik.');
+      return;
+    }
+    manualUpdateCheck = true;
+    showToast('Frissítések keresése...');
+    window.chrome.webview.postMessage('CHECK_UPDATE');
+  });
+
+  document.getElementById('btn-update-later').addEventListener('click', () => $updateModal.classList.add('hidden'));
+  $updateModal.addEventListener('click', (e) => { if (e.target === $updateModal) $updateModal.classList.add('hidden'); });
+  document.getElementById('btn-update-now').addEventListener('click', () => {
+    $updateModal.classList.add('hidden');
+    showToast('Frissítés letöltése és telepítése...');
+    if (hasNativeBridge()) window.chrome.webview.postMessage('DO_UPDATE');
+  });
+
   // Boot
   initTheme();
   initWhiteboard();
@@ -2982,4 +3020,9 @@
   checkStartupOpenHash();
   if (restoreWb) setWhiteboardOpen(true);
   else if (focusedBlockId) focusBlockInput(focusedBlockId);
+
+  // Silent background update check 3 seconds after launch
+  if (hasNativeBridge()) {
+    setTimeout(() => { window.chrome.webview.postMessage('CHECK_UPDATE'); }, 3000);
+  }
 })();

@@ -16,6 +16,7 @@
 #include <vector>
 #include <algorithm>
 #include <atomic>
+#include <thread>
 
 // ===== Minimal WebView2 COM Interfaces (ABI-stable since WebView2 1.0) =====
 struct ICoreWebView2Settings;
@@ -746,6 +747,81 @@ static void HandleNativeExportPdf(const std::wstring& defaultName) {
     }
 }
 
+static constexpr UINT WM_UPDATE_CHECK_DONE = WM_APP + 43;
+
+static void HandleCheckUpdateAsync() {
+    std::wstring appDir = GetExeDirectory();
+    std::wstring script = appDir + L"\\installer\\updater.ps1";
+    if (GetFileAttributesW(script.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        if (g_webview) g_webview->PostWebMessageAsString(L"UPDATE_STATUS:ERR:Az updater.ps1 nem tal\u00E1lhat\u00F3.");
+        return;
+    }
+
+    std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + script + L"\" -Action check -AppDir \"" + appDir + L"\"";
+    std::thread([cmd]() {
+        SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, TRUE };
+        HANDLE hRead = nullptr, hWrite = nullptr;
+        std::wstring result = L"ERR:Nem siker\u00FClt ellen\u0151rizni a friss\u00EDt\u00E9seket.";
+
+        if (CreatePipe(&hRead, &hWrite, &sa, 0)) {
+            SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+            STARTUPINFOW si = {};
+            si.cb = sizeof(si);
+            si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+            si.wShowWindow = SW_HIDE;
+            si.hStdOutput = hWrite;
+            si.hStdError = hWrite;
+
+            PROCESS_INFORMATION pi = {};
+            std::wstring mutableCmd = cmd;
+            if (CreateProcessW(nullptr, &mutableCmd[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+                CloseHandle(hWrite);
+                hWrite = nullptr;
+                std::string output;
+                char buf[512];
+                DWORD rd = 0;
+                while (ReadFile(hRead, buf, sizeof(buf), &rd, nullptr) && rd > 0) output.append(buf, rd);
+                WaitForSingleObject(pi.hProcess, 15000);
+                CloseHandle(pi.hProcess);
+                CloseHandle(pi.hThread);
+                while (!output.empty() && (output.back() == '\r' || output.back() == '\n')) output.pop_back();
+                if (!output.empty()) {
+                    int wlen = MultiByteToWideChar(CP_UTF8, 0, output.c_str(), static_cast<int>(output.size()), nullptr, 0);
+                    if (wlen > 0) {
+                        result.assign(wlen, L'\0');
+                        MultiByteToWideChar(CP_UTF8, 0, output.c_str(), static_cast<int>(output.size()), &result[0], wlen);
+                    }
+                }
+            }
+            if (hWrite) CloseHandle(hWrite);
+            CloseHandle(hRead);
+        }
+        PostMessageW(g_hwnd, WM_UPDATE_CHECK_DONE, 0, reinterpret_cast<LPARAM>(new std::wstring(result)));
+    }).detach();
+}
+
+static void HandleStartUpdateInstall() {
+    std::wstring appDir = GetExeDirectory();
+    std::wstring script = appDir + L"\\installer\\updater.ps1";
+    if (GetFileAttributesW(script.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+
+    DWORD pid = GetCurrentProcessId();
+    std::wstring cmd = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + script +
+        L"\" -Action install -AppDir \"" + appDir + L"\" -WaitPid " + std::to_wstring(pid);
+
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi = {};
+    if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        g_isDirty = false;
+        DestroyWindow(g_hwnd);
+    }
+}
+
 class WebMessageHandler : public ICoreWebView2WebMessageReceivedEventHandler {
     std::atomic<ULONG> m_ref{1};
 public:
@@ -825,6 +901,10 @@ public:
                 }
             } else if (msg.rfind(L"EXPORT_PDF:", 0) == 0) {
                 HandleNativeExportPdf(msg.substr(11));
+            } else if (msg == L"CHECK_UPDATE") {
+                HandleCheckUpdateAsync();
+            } else if (msg == L"DO_UPDATE") {
+                HandleStartUpdateInstall();
             } else if (msg == L"OPEN") {
                 HandleNativeOpenDialog();
             }
@@ -915,6 +995,17 @@ public:
 // ===== Win32 Window Procedure =====
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
+        case WM_UPDATE_CHECK_DONE: {
+            auto* res = reinterpret_cast<std::wstring*>(lParam);
+            if (res) {
+                if (g_webview) {
+                    std::wstring msg = L"UPDATE_STATUS:" + *res;
+                    g_webview->PostWebMessageAsString(msg.c_str());
+                }
+                delete res;
+            }
+            return 0;
+        }
         case WM_SETTINGCHANGE:
             if (lParam && wcscmp(reinterpret_cast<LPCWSTR>(lParam), L"ImmersiveColorSet") == 0) {
                 ApplyWindowsTitleBarTheme(hwnd);

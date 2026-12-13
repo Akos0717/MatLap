@@ -82,6 +82,9 @@
                 <button class="seg-btn active" data-mode="scroll" title="Lapok egymás alatt, görgethetően">Egymás alatt</button>
                 <button class="seg-btn" data-mode="tabs" title="Lapok fülként a bal alsó sarokban">Lapfülek alul</button>
               </div>
+
+              <div class="popover-divider"></div>
+              <button class="file-btn" id="btn-check-update" style="width:100%;" title="Frissítések keresése GitHubról">↻ Frissítés keresése</button>
             </div>
           </div>
 
@@ -338,6 +341,23 @@
           <button class="file-btn" id="btn-collab-login" title="Bejelentkezés meglévő fiókkal">Bejelentkezés</button>
           <button class="file-btn file-btn-primary" id="btn-collab-connect" title="Csatlakozás vendégként (jelszó nélkül)">Vendég belépés</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Update Available Modal -->
+  <div class="modal-backdrop hidden" id="update-modal" style="z-index: 165;">
+    <div class="help-dialog unsaved-dialog" role="dialog" aria-label="Frissítés elérhető">
+      <div class="unsaved-header">
+        <span class="unsaved-icon" style="background: var(--accent-soft);">↻</span>
+        <div>
+          <h2 id="update-modal-title">Új MatLap verzió érhető el!</h2>
+          <p class="unsaved-sub" id="update-modal-notes"></p>
+        </div>
+      </div>
+      <div class="unsaved-actions">
+        <button class="file-btn" id="btn-update-later">Később</button>
+        <button class="file-btn file-btn-primary" id="btn-update-now">Frissítés most</button>
       </div>
     </div>
   </div>

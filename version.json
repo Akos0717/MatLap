@@ -1,0 +1,5 @@
+{
+  "version": "1.0.0",
+  "releasedAt": "2026-12-13",
+  "notes": "Első kiadás: natív Windows alkalmazás, 2D matek szerkesztő, mátrixok, Miro rajztábla, füzetek, PDF export és automatikus frissítő."
+}

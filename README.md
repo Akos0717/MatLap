@@ -11,8 +11,17 @@
 - **Saját `.matlap` fájltípus & Füzetek:** Windows fájltársítás dupla kattintáshoz, mappás füzetkezelő (`Dokumentumok\MatLap`), közvetlen vektoros **PDF export** és **LaTeX** másolás.
 - **Szerver változat (`server/`):** Node.js + WebSocket szerver Dockerrel, valós idejű többfelhasználós közös szerkesztéssel, élő kurzorokkal és jelszavas fiókokkal.
 
-## Indítás PC-n
-Indítsd el közvetlenül a **`MatLap.exe`** fájlt!
+## Telepítés PC-re (ajánlott)
+1. Kattints duplán az **`Install-MatLap.bat`** fájlra!
+   - Telepíti a programot a `%LOCALAPPDATA%\MatLap\App` mappába (rendszergazdai jog nélkül),
+   - létrehozza az **Asztal** és **Start Menü** parancsikonokat,
+   - beállítja a **`.matlap`** fájltársítást,
+   - bekerül a Windows **Telepített alkalmazások** közé (eltávolítóval).
+2. Vagy futtathatod telepítés nélkül, közvetlenül a **`MatLap.exe`** fájllal is!
+
+## Automatikus frissítés
+- A MatLap indításkor automatikusan (és bármikor a **`⚙ Nézet → ↻ Frissítés keresése`** gombbal) ellenőrzi a legújabb verziót a GitHub repóból (`version.json`).
+- Új verzió esetén egyetlen kattintással letölti, frissíti és újraindítja magát!
 
 ### Újrafordítás (opcionális, MSYS2 MinGW-w64 `g++` + `windres`)
 ```powershell

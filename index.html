@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="hu" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MatLap — Billentyűzet-központú matematikai jegyzetelő</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <!-- Main Workspace (Full Width, No Sidebar) -->
+    <div class="workspace">
+      <!-- Top Toolbar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="brand-compact" title="MatLap — Matematikai jegyzetelő">
+            <span class="brand-logo-sm">∑</span>
+          </div>
+          <button class="file-btn" id="btn-notebooks" title="Füzetek és mappák kezelése (Ctrl+Shift+N)">📓 Füzetek</button>
+          <input type="text" class="doc-title-input" id="doc-title" placeholder="Névtelen matek jegyzet..." aria-label="Dokumentum címe">
+        </div>
+
+        <div class="topbar-center">
+          <div class="mode-pills" title="Új elem beszúrása">
+            <button class="pill-btn" id="btn-add-math" title="Új matek sor (Enter)">+ Képlet</button>
+            <button class="pill-btn" id="btn-add-text" title="Új szöveg / magyarázat (Shift+Enter)">+ Szöveg</button>
+            <button class="pill-btn" id="btn-add-heading" title="Új fejezetcím (# )">+ Cím</button>
+            <button class="pill-btn" id="btn-add-graph" title="Interaktív grafikon beszúrása (Ctrl+G)">+ Grafikon</button>
+            <button class="pill-btn" id="btn-add-table" title="Szerkeszthető táblázat beszúrása">+ Táblázat</button>
+            <button class="pill-btn" id="btn-add-image" title="Kép vagy SVG beszúrása">+ Kép/SVG</button>
+          </div>
+          <button class="file-btn wb-toggle-btn" id="btn-toggle-whiteboard" title="Váltás a végtelen négyzetrácsos rajztáblára">✏ Rajztábla</button>
+          <input type="file" id="file-insert-image" accept="image/*,.svg" hidden>
+        </div>
+
+        <div class="topbar-right">
+          <div class="file-actions">
+            <button class="file-btn" id="btn-new-doc" title="Új üres dokumentum">Új</button>
+            <button class="file-btn" id="btn-import" title="Fájl megnyitása (Ctrl+O)">Megnyitás</button>
+            <button class="file-btn file-btn-primary" id="btn-save" title="Mentés (Ctrl+S)">Mentés</button>
+            <button class="file-btn" id="btn-save-as" title="Mentés másként... (Ctrl+Shift+S)">Másként…</button>
+            <button class="file-btn" id="btn-pdf" title="Exportálás PDF-be / Nyomtatás (Ctrl+P)">PDF</button>
+            <button class="file-btn" id="btn-export-latex" title="LaTeX kód másolása vágólapra">LaTeX</button>
+            <button class="file-btn hidden" id="btn-collab" title="Valós idejű közös szerkesztés (Szerver)">👥 Közös</button>
+          </div>
+          <div class="collab-peers-bar hidden" id="collab-peers-bar" title="Aktív közös szerkesztők"></div>
+          <input type="file" id="file-import" accept=".matlap,.json" hidden>
+
+          <!-- View & Display Settings Popover Trigger -->
+          <div class="popover-anchor">
+            <button class="file-btn" id="btn-view-settings" title="Nézet és megjelenítési beállítások">⚙ Nézet</button>
+            <div class="settings-popover hidden" id="view-popover" role="menu">
+              <div class="popover-section-title">Megjelenítés</div>
+              <label class="popover-toggle">
+                <input type="checkbox" id="toggle-line-numbers" checked>
+                <span>Sorok számozása</span>
+              </label>
+              <label class="popover-toggle">
+                <input type="checkbox" id="toggle-results" checked>
+                <span>Eredmények kijelzése</span>
+              </label>
+              <label class="popover-toggle">
+                <input type="checkbox" id="toggle-step-check" checked>
+                <span>Lépés-ellenőrző (✓ / ⚠)</span>
+              </label>
+              <label class="popover-toggle">
+                <input type="checkbox" id="toggle-confirm-delete" checked>
+                <span>Törlés megerősítése</span>
+              </label>
+              <label class="popover-toggle">
+                <input type="checkbox" id="toggle-center-math">
+                <span>Képletek középre igazítása alapból</span>
+              </label>
+              <label class="popover-toggle">
+                <input type="checkbox" id="toggle-format-bar" checked>
+                <span>Formázás sáv megjelenítése</span>
+              </label>
+
+              <div class="popover-divider"></div>
+              <div class="popover-section-title">Lapok elrendezése</div>
+              <div class="segmented-control" id="page-view-mode">
+                <button class="seg-btn active" data-mode="scroll" title="Lapok egymás alatt, görgethetően">Egymás alatt</button>
+                <button class="seg-btn" data-mode="tabs" title="Lapok fülként a bal alsó sarokban">Lapfülek alul</button>
+              </div>
+            </div>
+          </div>
+
+          <button class="icon-btn" id="btn-cmd-palette" title="Parancspaletta (Ctrl+K)">⌘</button>
+          <button class="icon-btn" id="btn-shortcuts" title="Billentyűparancsok (F1)">⌨</button>
+          <button class="icon-btn" id="btn-print" title="Nyomtatás / PDF mentés (Ctrl+P)">⎙</button>
+          <button class="icon-btn" id="btn-theme" title="Világos / Sötét téma">◐</button>
+        </div>
+      </header>
+
+      <!-- Customizable Quick Math Symbol Ribbon -->
+      <div class="symbol-ribbon" id="symbol-ribbon" aria-label="Gyors matematikai szimbólumok">
+        <span class="ribbon-label">Gyorsbevitel:</span>
+        <div class="ribbon-items" id="ribbon-items"></div>
+        <button class="sym-btn sym-btn-edit" id="btn-customize-ribbon" title="Gyorsbevitel sáv testreszabása (saját gombok hozzáadása)">⚙ Testreszabás</button>
+        <span class="ribbon-spacer"></span>
+        <span class="ribbon-hint">Szövegben matek: <code>$x^2+1$</code></span>
+      </div>
+
+      <!-- Minimal Block & Selection Formatting Bar -->
+      <div class="format-bar" id="format-bar" aria-label="Formázás">
+        <span class="ribbon-label">Formázás:</span>
+
+        <!-- Font Family -->
+        <select class="fmt-select" id="fmt-font" title="Betűtípus (kijelölt szövegre vagy egész sorra)">
+          <option value="">Alap betűtípus</option>
+          <option value="Segoe UI">Segoe UI</option>
+          <option value="Arial">Arial</option>
+          <option value="Calibri">Calibri</option>
+          <option value="Cambria">Cambria</option>
+          <option value="Georgia">Georgia</option>
+          <option value="Times New Roman">Times New Roman</option>
+          <option value="Verdana">Verdana</option>
+          <option value="Consolas">Consolas</option>
+        </select>
+
+        <!-- Custom Numeric Font Size -->
+        <div class="fmt-size-wrap" title="Betűméret (px) — írj be bármilyen számot!">
+          <button class="fmt-btn fmt-step" id="fmt-size-dec" title="Kisebb betűméret">−</button>
+          <input type="number" class="fmt-size-input" id="fmt-size" min="8" max="72" step="1" placeholder="15" aria-label="Betűméret pixelben">
+          <span class="fmt-unit">px</span>
+          <button class="fmt-btn fmt-step" id="fmt-size-inc" title="Nagyobb betűméret">+</button>
+        </div>
+
+        <span class="fmt-sep"></span>
+
+        <div class="fmt-group">
+          <button class="fmt-btn" id="fmt-bold" title="Félkövér (Ctrl+B)"><strong>B</strong></button>
+          <button class="fmt-btn" id="fmt-italic" title="Dőlt (Ctrl+I)"><em>I</em></button>
+          <button class="fmt-btn" id="fmt-underline" title="Aláhúzott (Ctrl+U)"><u>U</u></button>
+        </div>
+
+        <span class="fmt-sep"></span>
+
+        <!-- Color Picker Popover (Common Swatches + Custom Color) -->
+        <div class="popover-anchor">
+          <button class="fmt-btn fmt-color-trigger" id="btn-color-picker" title="Szín választása (gyakori + egyéni szín)">
+            <span class="fmt-color-letter">A</span>
+            <span class="fmt-color-bar" id="fmt-color-indicator" style="background: var(--text-primary);"></span>
+          </button>
+          <div class="color-popover hidden" id="color-popover">
+            <div class="popover-section-title">Gyakori színek</div>
+            <div class="color-grid" id="fmt-colors">
+              <button class="color-swatch" data-color="" title="Alapértelmezett" style="background: var(--text-primary);"></button>
+              <button class="color-swatch" data-color="#64748b" title="Szürke" style="background: #64748b;"></button>
+              <button class="color-swatch" data-color="#dc2626" title="Piros" style="background: #dc2626;"></button>
+              <button class="color-swatch" data-color="#ea580c" title="Narancs" style="background: #ea580c;"></button>
+              <button class="color-swatch" data-color="#ca8a04" title="Sárga / Okker" style="background: #ca8a04;"></button>
+              <button class="color-swatch" data-color="#16a34a" title="Zöld" style="background: #16a34a;"></button>
+              <button class="color-swatch" data-color="#0d9488" title="Türkiz" style="background: #0d9488;"></button>
+              <button class="color-swatch" data-color="#2563eb" title="Kék" style="background: #2563eb;"></button>
+              <button class="color-swatch" data-color="#4f46e5" title="Indigó" style="background: #4f46e5;"></button>
+              <button class="color-swatch" data-color="#9333ea" title="Lila" style="background: #9333ea;"></button>
+              <button class="color-swatch" data-color="#db2777" title="Rózsaszín" style="background: #db2777;"></button>
+              <button class="color-swatch" data-color="#78350f" title="Barna" style="background: #78350f;"></button>
+            </div>
+            <div class="popover-divider"></div>
+            <label class="custom-color-row">
+              <span>Egyéni szín:</span>
+              <input type="color" id="fmt-custom-color" value="#2563eb">
+            </label>
+          </div>
+        </div>
+
+        <span class="fmt-sep"></span>
+
+        <div class="fmt-group" id="fmt-align-group" title="Aktuális sor igazítása">
+          <button class="fmt-btn" data-align="left" title="Balra igazítás">Balra</button>
+          <button class="fmt-btn" data-align="center" title="Középre igazítás">Középre</button>
+          <button class="fmt-btn" data-align="right" title="Jobbra igazítás">Jobbra</button>
+        </div>
+
+        <button class="fmt-btn fmt-clear" id="fmt-reset" title="Aktuális sor formázásának törlése">Alaphelyzet</button>
+        <span class="ribbon-spacer"></span>
+        <button class="icon-btn" id="btn-hide-format-bar" title="Formázás sáv elrejtése (visszakapcsolható a ⚙ Nézet menüben)" style="width:24px;height:24px;font-size:12px;">✕</button>
+      </div>
+
+      <!-- Multi-Page Paper Editor Surface -->
+      <main class="editor-viewport" id="editor-viewport">
+        <div class="pages-stack" id="pages-stack">
+          <div class="paper-header-print">
+            <h1 id="print-title"></h1>
+            <div class="print-meta" id="print-meta"></div>
+          </div>
+
+          <div id="pages-container" class="pages-container"></div>
+
+          <!-- Add New Page Button at the bottom of the document (scroll mode) -->
+          <div class="add-page-wrap" id="add-page-wrap">
+            <button class="add-page-btn" id="btn-add-page" title="Új lap hozzáadása ehhez a dokumentumhoz">
+              <span class="add-page-plus">+</span>
+              <span>Új lap létrehozása</span>
+            </button>
+          </div>
+        </div>
+      </main>
+
+      <!-- Miro-Style Infinite Grid Whiteboard Surface -->
+      <section class="whiteboard-view hidden" id="whiteboard-view" aria-label="Miro-stílusú végtelen rajztábla">
+        <div class="wb-toolbar">
+          <div class="wb-tool-group" id="wb-tools">
+            <button class="wb-btn active" data-tool="select" title="Kijelölés, mozgatás, átméretezés (V)">↖ Kijelöl</button>
+            <button class="wb-btn" data-tool="sticky" title="Miro Cetli / Sticky Note (S)">🗒 Cetli</button>
+            <button class="wb-btn" data-tool="frame" title="Keret / Frame rajzolása (F)">⊞ Keret</button>
+            <button class="wb-btn" data-tool="pen" title="Szabadkézi toll (P)">✏ Toll</button>
+            <button class="wb-btn" data-tool="highlighter" title="Kiemelő (H)">🖍</button>
+            <button class="wb-btn" data-tool="text" title="Billentyűzetes szöveg / képlet (T)">T</button>
+            <button class="wb-btn" data-tool="arrow" title="Összekötő nyíl">↗</button>
+            <button class="wb-btn" data-tool="line" title="Egyenes">╱</button>
+            <button class="wb-btn" data-tool="rrect" title="Lekerekített téglalap">▢</button>
+            <button class="wb-btn" data-tool="diamond" title="Rombusz (folyamatábra)">◇</button>
+            <button class="wb-btn" data-tool="circle" title="Kör / Ellipszis">◯</button>
+            <button class="wb-btn" data-tool="triangle" title="Háromszög">△</button>
+            <button class="wb-btn" data-tool="eraser" title="Radír (E)">⌫</button>
+            <button class="wb-btn" data-tool="pan" title="Mozgatás (Space / jobb klikk)">✋</button>
+          </div>
+
+          <span class="fmt-sep"></span>
+
+          <div class="wb-colors" id="wb-colors" title="Rajzoló szín">
+            <button class="color-dot active" data-color="#2563eb" style="background:#2563eb"></button>
+            <button class="color-dot" data-color="#14181f" style="background:#14181f"></button>
+            <button class="color-dot" data-color="#dc2626" style="background:#dc2626"></button>
+            <button class="color-dot" data-color="#16a34a" style="background:#16a34a"></button>
+            <button class="color-dot" data-color="#d97706" style="background:#d97706"></button>
+            <button class="color-dot" data-color="#9333ea" style="background:#9333ea"></button>
+            <input type="color" id="wb-custom-color" value="#2563eb" title="Egyéni szín" class="wb-color-input">
+          </div>
+
+          <select id="wb-sticky-color" class="fmt-select" title="Cetli színe">
+            <option value="yellow">Sárga cetli</option>
+            <option value="green">Zöld cetli</option>
+            <option value="blue">Kék cetli</option>
+            <option value="pink">Rózsaszín cetli</option>
+            <option value="purple">Lila cetli</option>
+          </select>
+
+          <input type="range" id="wb-width" min="1" max="10" step="0.5" value="2.5" title="Vonalvastagság" class="wb-range">
+
+          <span class="fmt-sep"></span>
+
+          <form class="wb-fn-form" id="wb-fn-form">
+            <input type="text" id="wb-fn-input" placeholder="Függvény pl. x^2 - 4" autocomplete="off">
+            <button type="submit" class="wb-btn" title="Függvény grafikon beszúrása">📈</button>
+          </form>
+
+          <button class="file-btn file-btn-primary" id="wb-btn-crop" data-tool="crop" title="Jelölj ki egy területet és szúrd be a dokumentumba!">✂ Dokumentumba</button>
+
+          <div class="wb-tool-group">
+            <button class="wb-btn" id="wb-undo" title="Visszavonás (Ctrl+Z)">↶</button>
+            <button class="wb-btn" id="wb-redo" title="Újra (Ctrl+Y)">↷</button>
+            <button class="wb-btn" id="wb-dup" title="Kijelölt duplikálása (Ctrl+D)">⧉</button>
+            <button class="wb-btn" id="wb-del-sel" title="Kijelölt törlése (Del)">✕</button>
+            <button class="wb-btn" id="wb-fit" title="Összes elemhez igazítás">⊞</button>
+            <button class="wb-btn" id="wb-clear" title="Teljes tábla törlése">🗑</button>
+          </div>
+
+          <span class="ribbon-spacer"></span>
+          <span class="wb-zoom-badge" id="wb-zoom-badge">100%</span>
+          <button class="file-btn" id="wb-btn-back" title="Vissza a dokumentum nézetre">📄 Dokumentum</button>
+        </div>
+
+        <div class="wb-stage" id="wb-stage">
+          <canvas class="wb-canvas" id="wb-canvas"></canvas>
+          <div class="wb-hint" id="wb-hint">Kijelölés: kattintás · Dupla klikk: szerkesztés · Del: törlés · Ctrl+D: másolás · Jobb klikk / Space: mozgatás</div>
+        </div>
+      </section>
+
+      <!-- Bottom-Left Page Tabs Bar (shown in 'tabs' view mode) -->
+      <div class="page-tabs-bar hidden" id="page-tabs-bar" role="tablist" aria-label="Dokumentum lapjai">
+        <div class="page-tabs-list" id="page-tabs-list"></div>
+        <button class="page-tab-add" id="btn-add-page-tab" title="Új lap fül létrehozása">+</button>
+      </div>
+
+      <!-- Bottom Status Bar -->
+      <footer class="statusbar">
+        <div class="status-left">
+          <span id="status-block-type">Képlet sor</span>
+          <span class="status-sep">·</span>
+          <span id="status-pages">1 lap</span>
+          <span class="status-sep">·</span>
+          <span id="status-vars">0 változó</span>
+        </div>
+        <div class="status-right">
+          <span id="status-message">Kész</span>
+          <span class="status-sep">·</span>
+          <div class="zoom-controls" title="Nagyítás (Ctrl + / Ctrl − / Ctrl 0)">
+            <button class="zoom-btn" id="btn-zoom-out" title="Kicsinyítés (Ctrl+−)">−</button>
+            <button class="zoom-val" id="btn-zoom-reset" title="Visszaállítás 100%-ra (Ctrl+0)">100%</button>
+            <button class="zoom-btn" id="btn-zoom-in" title="Nagyítás (Ctrl++)">+</button>
+          </div>
+          <span class="status-sep">·</span>
+          <span><code>Ctrl+S</code> mentés</span>
+          <span><code>Ctrl+K</code> parancsok</span>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Real-Time Collaboration Modal (Server Version Only) -->
+  <div class="modal-backdrop hidden" id="collab-modal" style="z-index: 140;">
+    <div class="help-dialog" style="width: 520px;" role="dialog" aria-label="Valós idejű közös szerkesztés">
+      <div class="help-header">
+        <h2>👥 Valós idejű közös szerkesztés</h2>
+        <button class="icon-btn" id="btn-close-collab">✕</button>
+      </div>
+
+      <div class="sync-form-grid">
+        <div class="sync-row-2">
+          <label>Szerver cím (WebSocket)
+            <input type="text" id="collab-server-url" placeholder="ws://localhost:3000 vagy wss://...">
+          </label>
+          <label>Szoba / Dokumentum kód
+            <input type="text" id="collab-room-id" placeholder="pl. matek-10a">
+          </label>
+        </div>
+
+        <div class="sync-row-2">
+          <label>Felhasználónév
+            <input type="text" id="collab-user-name" placeholder="pl. Ákos">
+          </label>
+          <label>Jelszó (opcionális fiókhoz)
+            <input type="password" id="collab-user-pass" placeholder="min. 4 karakter">
+          </label>
+        </div>
+      </div>
+
+      <div class="sync-status-box" id="collab-status-box">Állapot: Nincs csatlakozva</div>
+
+      <div class="ribbon-modal-footer" style="flex-wrap:wrap;gap:6px;">
+        <button class="file-btn btn-danger-outline hidden" id="btn-collab-disconnect">Kapcsolat bontása</button>
+        <div style="display:flex;gap:6px;margin-left:auto;">
+          <button class="file-btn" id="btn-collab-register" title="Új felhasználói fiók létrehozása jelszóval a szerveren">Új fiók + Belépés</button>
+          <button class="file-btn" id="btn-collab-login" title="Bejelentkezés meglévő fiókkal">Bejelentkezés</button>
+          <button class="file-btn file-btn-primary" id="btn-collab-connect" title="Csatlakozás vendégként (jelszó nélkül)">Vendég belépés</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modern Unsaved Changes Close Modal -->
+  <div class="modal-backdrop hidden" id="unsaved-close-modal" style="z-index: 160;">
+    <div class="help-dialog unsaved-dialog" role="dialog" aria-label="Nem mentett változtatások">
+      <div class="unsaved-header">
+        <span class="unsaved-icon">💾</span>
+        <div>
+          <h2>Nem mentett változtatások</h2>
+          <p class="unsaved-sub">Szeretnéd elmenteni a jegyzetedet bezárás előtt?</p>
+        </div>
+      </div>
+      <div class="unsaved-actions">
+        <button class="file-btn" id="btn-unsaved-cancel">Mégse</button>
+        <div class="unsaved-actions-right">
+          <button class="file-btn btn-danger-outline" id="btn-unsaved-discard">Kilépés mentés nélkül</button>
+          <button class="file-btn file-btn-primary" id="btn-unsaved-save">Mentés és bezárás</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Confirmation Modal (with "Don't ask again" checkbox) -->
+  <div class="modal-backdrop hidden" id="confirm-delete-modal" style="z-index: 150;">
+    <div class="help-dialog" style="width: 440px;" role="dialog" aria-label="Törlés megerősítése">
+      <div class="help-header">
+        <h2>Törlés megerősítése</h2>
+        <button class="icon-btn" id="btn-close-confirm-delete">✕</button>
+      </div>
+      <p class="ribbon-modal-desc" id="confirm-delete-text"></p>
+      <label class="popover-toggle" style="margin-bottom: 14px;">
+        <input type="checkbox" id="chk-dont-ask-delete">
+        <span>Ne kérdezze meg legközelebb</span>
+      </label>
+      <div class="ribbon-modal-footer" style="margin-top: 8px;">
+        <button class="file-btn" id="btn-cancel-delete">Mégse</button>
+        <button class="file-btn" id="btn-ok-delete" style="background: var(--err-color); border-color: var(--err-color); color: #fff;">Törlés</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notebooks (Füzetek) Modal -->
+  <div class="modal-backdrop hidden" id="notebooks-modal">
+    <div class="help-dialog notebooks-dialog" role="dialog" aria-label="Füzetek kezelése">
+      <div class="help-header">
+        <h2>📓 Füzetek</h2>
+        <button class="icon-btn" id="btn-close-notebooks">✕</button>
+      </div>
+
+      <div class="nb-root-bar">
+        <span class="nb-root-label">Alapmappa:</span>
+        <code class="nb-root-path" id="nb-root-path">Betöltés...</code>
+        <button class="file-btn" id="btn-nb-pick-root" title="Füzetek alapmappájának módosítása">Mappa módosítása…</button>
+        <button class="file-btn" id="btn-nb-explorer" title="Alapmappa megnyitása Windows Intézőben">📂 Intéző</button>
+      </div>
+
+      <div class="nb-columns">
+        <div class="nb-col">
+          <div class="nb-col-title">Füzetek (mappák)</div>
+          <form class="nb-create-form" id="nb-create-form">
+            <input type="text" id="nb-new-name" placeholder="Új füzet neve (pl. Analízis)..." autocomplete="off">
+            <button type="submit" class="file-btn file-btn-primary">+</button>
+          </form>
+          <div class="nb-list" id="nb-folder-list"></div>
+        </div>
+
+        <div class="nb-col">
+          <div class="nb-col-title" id="nb-files-title">Jegyzetek (.matlap)</div>
+          <form class="nb-create-form" id="nb-new-file-form">
+            <input type="text" id="nb-new-file-name" placeholder="Új jegyzet a füzetbe..." autocomplete="off">
+            <button type="submit" class="file-btn file-btn-primary">+ Új</button>
+          </form>
+          <div class="nb-list" id="nb-file-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Command Palette Modal -->
+  <div class="modal-backdrop hidden" id="cmd-modal">
+    <div class="cmd-palette" role="dialog" aria-label="Parancspaletta">
+      <input type="text" class="cmd-input" id="cmd-input" placeholder="Keress parancsot vagy sablont (pl. új lap, lapfülek, sorszám, mátrix)..." autocomplete="off">
+      <div class="cmd-list" id="cmd-list"></div>
+    </div>
+  </div>
+
+  <!-- Customize Quick Ribbon Modal -->
+  <div class="modal-backdrop hidden" id="ribbon-modal">
+    <div class="help-dialog ribbon-dialog" role="dialog" aria-label="Gyorsbevitel testreszabása">
+      <div class="help-header">
+        <h2>Gyorsbevitel sáv testreszabása</h2>
+        <button class="icon-btn" id="btn-close-ribbon">✕</button>
+      </div>
+      <p class="ribbon-modal-desc">Adj hozzá saját gyakori képleteket, szimbólumokat vagy sablonokat! A <strong>Kurzor</strong> mezővel beállíthatod, mennyivel lépjen vissza a kurzor beszúrás után (pl. <code>-1</code> zárójelen belülre).</p>
+
+      <form class="ribbon-add-form" id="ribbon-add-form">
+        <input type="text" id="ribbon-new-label" placeholder="Gomb felirata (pl. Δ, lim, M3)" required>
+        <input type="text" id="ribbon-new-insert" placeholder="Beszúrandó szöveg (pl. b^2 - 4*a*c)" required>
+        <input type="number" id="ribbon-new-cursor" placeholder="Kurzor" value="0" title="Kurzor eltolás (pl. -1 a zárójel belsejébe)">
+        <button type="submit" class="file-btn file-btn-primary">+ Hozzáadás</button>
+      </form>
+
+      <div class="ribbon-manage-list" id="ribbon-manage-list"></div>
+
+      <div class="ribbon-modal-footer">
+        <button class="file-btn" id="btn-reset-ribbon">Alapértelmezettek visszaállítása</button>
+        <button class="file-btn file-btn-primary" id="btn-done-ribbon">Kész</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shortcuts Cheat Sheet Modal -->
+  <div class="modal-backdrop hidden" id="shortcuts-modal">
+    <div class="help-dialog" role="dialog" aria-label="Billentyűparancsok és szintaxis">
+      <div class="help-header">
+        <h2>Billentyűparancsok &amp; Matek Szintaxis</h2>
+        <button class="icon-btn" id="btn-close-shortcuts">✕</button>
+      </div>
+      <div class="help-grid">
+        <div class="help-col">
+          <h3>Navigáció és szerkesztés</h3>
+          <dl class="shortcut-list">
+            <div><dt><kbd>Enter</kbd></dt><dd>Új matek sor</dd></div>
+            <div><dt><kbd>Shift</kbd>+<kbd>Enter</kbd></dt><dd>Új szöveges / magyarázat sor</dd></div>
+            <div><dt><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd>Eredmény továbbvitele új sorba</dd></div>
+            <div><dt><kbd>↑</kbd> / <kbd>↓</kbd></dt><dd>Ugrás előző / következő sorra</dd></div>
+            <div><dt><kbd>Backspace</kbd></dt><dd>Üres sor törlése</dd></div>
+            <div><dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>Mentés (.matlap fájlba)</dd></div>
+            <div><dt><kbd>Ctrl</kbd>+<kbd>O</kbd></dt><dd>Fájl megnyitása</dd></div>
+            <div><dt><kbd>Ctrl</kbd>+<kbd>G</kbd></dt><dd>Grafikon beszúrása</dd></div>
+            <div><dt><kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>Parancspaletta &amp; sablonok</dd></div>
+            <div><dt><kbd>Ctrl</kbd>+<kbd>P</kbd></dt><dd>Nyomtatás / PDF export</dd></div>
+          </dl>
+        </div>
+        <div class="help-col">
+          <h3>Természetes matek bevitel</h3>
+          <dl class="shortcut-list">
+            <div><dt><code>$x^2 + 1$</code></dt><dd>Beágyazott matek szöveg sorban!</dd></div>
+            <div><dt><code>(a+b)/c</code></dt><dd>Tört (automatikusan emeletes)</dd></div>
+            <div><dt><code>x^2</code>, <code>2^(x+1)</code></dt><dd>Hatvány / kitevő</dd></div>
+            <div><dt><code>x_1</code>, <code>a_n</code></dt><dd>Alsó index</dd></div>
+            <div><dt><code>sqrt(x)</code></dt><dd>Négyzetgyök (√x)</dd></div>
+            <div><dt><code>2x + 5 = 17</code></dt><dd>Automatikus egyenletmegoldó</dd></div>
+            <div><dt><code>a = 5</code></dt><dd>Változó (lapokon át is él!)</dd></div>
+            <div><dt><code>f(x) = x^2 - 4</code></dt><dd>Függvény (rajzolható is!)</dd></div>
+            <div><dt><code>diff(x^3, x)</code></dt><dd>Szimbolikus deriválás</dd></div>
+            <div><dt><code>A = [1, 2; 3, 4]</code></dt><dd>Mátrix (<code>det</code>, <code>inv</code>, <code>rref</code>, <code>A^T</code>)</dd></div>
+          </dl>
+        </div>
+      </div>
+      <div class="help-footer">
+        <p><strong>Tipp:</strong> A felső <strong>⚙ Nézet</strong> menüben kikapcsolhatod a sorszámokat, az eredményeket, vagy átválthatsz a <strong>Lapfülek alul</strong> (bal alsó sarkos fül) nézetre!</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="js/math-engine.js?v=2"></script>
+  <script src="js/math-renderer.js?v=2"></script>
+  <script src="js/grapher.js?v=2"></script>
+  <script src="js/whiteboard.js?v=2"></script>
+  <script src="js/collab.js?v=2"></script>
+  <script src="js/app.js?v=2"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "matlap-server",
+  "version": "1.0.0",
+  "description": "MatLap webes szerver és valós idejű közös szerkesztő (WebSocket)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

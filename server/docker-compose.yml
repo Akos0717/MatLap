@@ -1,0 +1,14 @@
+services:
+  matlap:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    container_name: matlap-server
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - matlap_data:/app/data
+
+volumes:
+  matlap_data:

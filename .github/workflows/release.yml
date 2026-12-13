@@ -1,0 +1,40 @@
+name: Publish MatLap Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: MatLap ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            ## MatLap ${{ github.ref_name }}
+
+            ### Telepítés
+            - **Windows:** Töltsd le és indítsd el a **`MatLap-Setup-1.0.0.exe`** telepítőt (vagy futtasd közvetlenül a `MatLap.exe`-t).
+            - **Linux:**
+              ```bash
+              curl -fsSL https://raw.githubusercontent.com/Akos0717/MatLap/main/installer/install-linux.sh | bash
+              ```
+            - **macOS:**
+              ```bash
+              curl -fsSL https://raw.githubusercontent.com/Akos0717/MatLap/main/installer/install-macos.sh | bash
+              ```
+          files: |
+            MatLap-Setup-*.exe
+            MatLap.exe
+            installer/install-linux.sh
+            installer/install-macos.sh

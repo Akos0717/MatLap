@@ -193,6 +193,51 @@
     $btnZoomReset.textContent = `${z}%`;
   }
 
+  let isViewMode = false;
+
+  function syncViewModeInputs() {
+    const $docTitleEl = document.getElementById('doc-title');
+    if ($docTitleEl) {
+      $docTitleEl.readOnly = isViewMode;
+      $docTitleEl.tabIndex = isViewMode ? -1 : 0;
+    }
+    $pagesContainer.querySelectorAll('input, textarea').forEach(el => {
+      el.readOnly = isViewMode;
+      el.tabIndex = isViewMode ? -1 : 0;
+    });
+  }
+
+  function setViewMode(enabled, silent = false) {
+    isViewMode = !!enabled;
+    if (isViewMode && isWhiteboardOpen) {
+      setWhiteboardOpen(false);
+    }
+    if (isViewMode) {
+      clearBlockSelection();
+      if (document.activeElement && document.activeElement.matches('input, textarea')) {
+        document.activeElement.blur();
+      }
+    }
+    $appShell.classList.toggle('view-mode', isViewMode);
+    const btn = document.getElementById('btn-toggle-view-mode');
+    if (btn) {
+      btn.classList.toggle('active', isViewMode);
+      btn.textContent = isViewMode ? '✏ Szerkesztés' : '👁 Megtekintés';
+      btn.title = isViewMode
+        ? 'Vissza szerkesztés módba (Ctrl+E)'
+        : 'Megtekintés mód — csak olvasható nézet (Ctrl+E)';
+    }
+    const chk = document.getElementById('toggle-view-mode');
+    if (chk) chk.checked = isViewMode;
+    syncViewModeInputs();
+    if ($statusMessage) {
+      $statusMessage.textContent = isViewMode ? 'Megtekintés mód (csak olvasható)' : 'Kész';
+    }
+    if (!silent) {
+      showToast(isViewMode ? '👁 Megtekintés mód (csak olvasható)' : '✏ Szerkesztés mód aktív');
+    }
+  }
+
   function setZoom(pct) {
     settings.zoomLevel = Math.min(200, Math.max(60, Math.round(pct)));
     saveSettings();
@@ -217,15 +262,63 @@
     try { localStorage.setItem(RIBBON_KEY, JSON.stringify(ribbonItems)); } catch (_) {}
   }
 
+  let recordingRibbonIdx = -1;
+
+  function eventToShortcutString(e, allowAltGr = false) {
+    if (!e || !e.key) return null;
+    const modKeys = new Set(['Control', 'Alt', 'Shift', 'Meta', 'AltGraph', 'Dead', 'Process', 'Unidentified']);
+    if (modKeys.has(e.key)) return null;
+    if (!allowAltGr && e.getModifierState && e.getModifierState('AltGraph')) return null;
+
+    const isFnKey = /^F([2-9]|1[0-2])$/i.test(e.key);
+    const hasMod = e.ctrlKey || e.altKey || e.metaKey;
+    if (!hasMod && !isFnKey) return null;
+
+    let keyName = '';
+    if (e.code && e.code.startsWith('Digit')) keyName = e.code.slice(5);
+    else if (e.code && e.code.startsWith('Key')) keyName = e.code.slice(3);
+    else if (e.code && /^Numpad[0-9]$/.test(e.code)) keyName = 'Num' + e.code.slice(6);
+    else if (isFnKey) keyName = e.key.toUpperCase();
+    else if (e.key === ' ') keyName = 'Space';
+    else if (e.key.length === 1) keyName = e.key.toUpperCase();
+    else keyName = e.key;
+
+    const parts = [];
+    if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
+    if (e.altKey) parts.push('Alt');
+    if (e.shiftKey) parts.push('Shift');
+    parts.push(keyName);
+    return parts.join('+');
+  }
+
+  function assignRibbonShortcut(idx, shortcut) {
+    if (shortcut) {
+      ribbonItems.forEach((it, i) => {
+        if (i !== idx && it.shortcut === shortcut) it.shortcut = '';
+      });
+    }
+    ribbonItems[idx].shortcut = shortcut || '';
+    saveRibbon();
+    renderRibbon();
+    renderRibbonManageList();
+  }
+
   function renderRibbon() {
     $ribbonItems.innerHTML = '';
-    ribbonItems.forEach((item) => {
+    ribbonItems.forEach((item, idx) => {
       const btn = document.createElement('button');
       btn.className = 'sym-btn';
-      btn.textContent = item.label;
+      btn.dataset.idx = String(idx);
       btn.dataset.insert = item.insert;
       btn.dataset.cursor = String(item.cursor || 0);
-      btn.title = item.title || item.insert;
+      btn.textContent = item.label;
+      if (item.shortcut) {
+        const kbd = document.createElement('span');
+        kbd.className = 'sym-kbd';
+        kbd.textContent = item.shortcut;
+        btn.appendChild(kbd);
+      }
+      btn.title = (item.title || item.insert) + (item.shortcut ? ` (${item.shortcut})` : '');
       $ribbonItems.appendChild(btn);
     });
   }
@@ -233,6 +326,9 @@
   function renderRibbonManageList() {
     $ribbonManageList.innerHTML = '';
     ribbonItems.forEach((item, idx) => {
+      const isRec = recordingRibbonIdx === idx;
+      const scText = isRec ? 'Nyomj gombot…' : (item.shortcut || '+ Gyorsgomb');
+      const scClass = 'ribbon-shortcut-btn' + (isRec ? ' recording' : (item.shortcut ? ' has-shortcut' : ''));
       const row = document.createElement('div');
       row.className = 'ribbon-manage-item';
       row.innerHTML = `
@@ -241,13 +337,20 @@
           <span class="ribbon-manage-code">${escapeHtml(item.insert)}</span>
         </div>
         <div class="ribbon-manage-actions">
-          <button class="icon-btn" data-act="up" title="Feljebb">↑</button>
-          <button class="icon-btn" data-act="down" title="Lejjebb">↓</button>
-          <button class="icon-btn" data-act="del" title="Törlés">✕</button>
+          <button type="button" class="${scClass}" data-act="shortcut" title="Kattints és nyomj le egy billentyűkombinációt (pl. Alt+1). Backspace: törlés">${escapeHtml(scText)}</button>
+          <button type="button" class="icon-btn" data-act="up" title="Feljebb">↑</button>
+          <button type="button" class="icon-btn" data-act="down" title="Lejjebb">↓</button>
+          <button type="button" class="icon-btn" data-act="del" title="Törlés">✕</button>
         </div>
       `;
+      row.querySelector('[data-act="shortcut"]').addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        recordingRibbonIdx = (recordingRibbonIdx === idx) ? -1 : idx;
+        renderRibbonManageList();
+      });
       row.querySelector('[data-act="up"]').addEventListener('click', () => {
         if (idx === 0) return;
+        recordingRibbonIdx = -1;
         const tmp = ribbonItems[idx - 1];
         ribbonItems[idx - 1] = ribbonItems[idx];
         ribbonItems[idx] = tmp;
@@ -255,12 +358,14 @@
       });
       row.querySelector('[data-act="down"]').addEventListener('click', () => {
         if (idx === ribbonItems.length - 1) return;
+        recordingRibbonIdx = -1;
         const tmp = ribbonItems[idx + 1];
         ribbonItems[idx + 1] = ribbonItems[idx];
         ribbonItems[idx] = tmp;
         saveRibbon(); renderRibbon(); renderRibbonManageList();
       });
       row.querySelector('[data-act="del"]').addEventListener('click', () => {
+        recordingRibbonIdx = -1;
         ribbonItems.splice(idx, 1);
         saveRibbon(); renderRibbon(); renderRibbonManageList();
       });
@@ -694,6 +799,7 @@
       label.title = 'Kattints a lap átnevezéséhez';
 
       const startRename = () => {
+        if (isViewMode) return;
         const inp = document.createElement('input');
         inp.type = 'text';
         inp.className = 'page-rename-input';
@@ -757,6 +863,7 @@
 
       $pagesContainer.appendChild(sheet);
     });
+    if (isViewMode) syncViewModeInputs();
   }
 
   function getEffectiveAlign(block) {
@@ -805,8 +912,21 @@
     });
   }
 
+  function getStyleTargetBlocks() {
+    const ids = selectedBlockIds.size > 0
+      ? Array.from(selectedBlockIds)
+      : (focusedBlockId ? [focusedBlockId] : []);
+    const blocks = [];
+    ids.forEach(id => {
+      const loc = findBlockLocation(id);
+      if (loc) blocks.push(loc.block);
+    });
+    return blocks;
+  }
+
   // Wrap selected text inside a Text block with inline formatting; returns true if handled on selection
   function wrapTextSelection(prefix, suffix) {
+    if (selectedBlockIds.size > 1) return false;
     if (!focusedBlockId) return false;
     const loc = findBlockLocation(focusedBlockId);
     if (!loc || loc.block.type !== 'text') return false;
@@ -828,17 +948,23 @@
 
   function applyBold() {
     if (wrapTextSelection('**', '**')) return;
-    updateFocusedBlockStyle(s => { s.bold = !s.bold; });
+    const targets = getStyleTargetBlocks();
+    const nextVal = !targets.every(b => !!(b.style && b.style.bold));
+    updateFocusedBlockStyle(s => { s.bold = nextVal; });
   }
 
   function applyItalic() {
     if (wrapTextSelection('*', '*')) return;
-    updateFocusedBlockStyle(s => { s.italic = !s.italic; });
+    const targets = getStyleTargetBlocks();
+    const nextVal = !targets.every(b => !!(b.style && b.style.italic));
+    updateFocusedBlockStyle(s => { s.italic = nextVal; });
   }
 
   function applyUnderline() {
     if (wrapTextSelection('__', '__')) return;
-    updateFocusedBlockStyle(s => { s.underline = !s.underline; });
+    const targets = getStyleTargetBlocks();
+    const nextVal = !targets.every(b => !!(b.style && b.style.underline));
+    updateFocusedBlockStyle(s => { s.underline = nextVal; });
   }
 
   function applyColor(color) {
@@ -863,14 +989,15 @@
   }
 
   function updateFocusedBlockStyle(mutator) {
-    if (!focusedBlockId) return;
-    const loc = findBlockLocation(focusedBlockId);
-    if (!loc) return;
-    if (!loc.block.style) loc.block.style = {};
-    mutator(loc.block.style, loc.block);
+    const targets = getStyleTargetBlocks();
+    if (targets.length === 0) return;
+    targets.forEach(block => {
+      if (!block.style) block.style = {};
+      mutator(block.style, block);
+      const row = $pagesContainer.querySelector(`.block-row[data-id="${block.id}"]`);
+      if (row) applyBlockStyleToRow(row, block);
+    });
     persistLocal();
-    const row = $pagesContainer.querySelector(`.block-row[data-id="${loc.block.id}"]`);
-    if (row) applyBlockStyleToRow(row, loc.block);
     syncFormatBar();
   }
 
@@ -929,6 +1056,7 @@
   }
 
   function performBlockDrop(idsArray, targetPageId, targetBlockId, position) {
+    if (isViewMode) return;
     const idSet = new Set(idsArray);
     if (idSet.size === 0 || idSet.has(targetBlockId)) return;
 
@@ -1054,6 +1182,7 @@
       };
 
       rendered.addEventListener('click', () => {
+        if (isViewMode) return;
         setFocusedBlock(block.id);
         ta.focus();
         requestAnimationFrame(autoResize);
@@ -1098,6 +1227,7 @@
       input.spellcheck = false;
 
       rendered.addEventListener('click', () => {
+        if (isViewMode) return;
         setFocusedBlock(block.id);
         input.focus();
       });
@@ -1489,6 +1619,7 @@
   }
 
   function deleteSelectedBlocks() {
+    if (isViewMode) return;
     if (selectedBlockIds.size === 0) return false;
     doc.pages.forEach(page => {
       page.blocks = page.blocks.filter(b => !selectedBlockIds.has(b.id));
@@ -1634,6 +1765,7 @@
   }
 
   function insertBlockAfter(afterId, type = 'math', content = '', explicitPageId = null) {
+    if (isViewMode) return;
     const newBlock = { id: uid(), type, content };
     const loc = afterId ? findBlockLocation(afterId) : null;
 
@@ -1657,6 +1789,7 @@
   }
 
   function removeBlock(blockId) {
+    if (isViewMode) return;
     const loc = findBlockLocation(blockId);
     if (!loc) return;
 
@@ -1720,23 +1853,34 @@
     }
   }
 
-  // ===== Quick Symbol Ribbon Click (works in BOTH Math AND Text blocks!) =====
-  $ribbonItems.addEventListener('click', (e) => {
-    const btn = e.target.closest('.sym-btn');
-    if (!btn) return;
-    let text = btn.dataset.insert || '';
-    let cursorOffset = parseInt(btn.dataset.cursor || '0', 10);
+  // ===== Quick Symbol Ribbon Insert (Click & Keyboard Shortcuts, works while typing!) =====
+  function insertRibbonItem(item) {
+    if (isViewMode || !item) return;
+    let text = item.insert || '';
+    let cursorOffset = parseInt(String(item.cursor || 0), 10) || 0;
 
-    let targetId = focusedBlockId;
-    let loc = targetId ? findBlockLocation(targetId) : null;
-    if (!loc || (loc.block.type !== 'math' && loc.block.type !== 'text')) {
-      const nb = insertBlockAfter(targetId, 'math', '');
-      targetId = nb.id;
-      loc = findBlockLocation(targetId);
+    // Prefer currently focused input/textarea inside the editor if any
+    let inp = null;
+    let isTextBlock = false;
+    const active = document.activeElement;
+    if (active && active.matches('input, textarea') && $pagesContainer.contains(active) && !active.readOnly) {
+      inp = active;
+      const activeRow = active.closest('.block-row');
+      isTextBlock = !!(activeRow && activeRow.classList.contains('block-text'));
+    } else {
+      let targetId = focusedBlockId;
+      let loc = targetId ? findBlockLocation(targetId) : null;
+      if (!loc || (loc.block.type !== 'math' && loc.block.type !== 'text')) {
+        const nb = insertBlockAfter(targetId, 'math', '');
+        if (!nb) return;
+        targetId = nb.id;
+        loc = findBlockLocation(targetId);
+      }
+      const row = $pagesContainer.querySelector(`.block-row[data-id="${targetId}"]`);
+      inp = row && row.querySelector('input, textarea');
+      isTextBlock = !!(loc && loc.block.type === 'text');
     }
 
-    const row = $pagesContainer.querySelector(`.block-row[data-id="${targetId}"]`);
-    const inp = row && row.querySelector('input, textarea');
     if (!inp) return;
 
     inp.focus();
@@ -1744,7 +1888,7 @@
     const end = inp.selectionEnd ?? inp.value.length;
 
     // If inserting into a Text block and NOT currently inside $...$, wrap in $...$ automatically!
-    if (loc.block.type === 'text') {
+    if (isTextBlock) {
       const before = inp.value.slice(0, start);
       const dollarCount = (before.match(/\$/g) || []).length;
       if (dollarCount % 2 === 0) {
@@ -1757,16 +1901,58 @@
     const newPos = Math.max(0, start + text.length + cursorOffset);
     inp.setSelectionRange(newPos, newPos);
     inp.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  $ribbonItems.addEventListener('click', (e) => {
+    const btn = e.target.closest('.sym-btn');
+    if (!btn) return;
+    const idx = parseInt(btn.dataset.idx || '-1', 10);
+    const item = (idx >= 0 && ribbonItems[idx])
+      ? ribbonItems[idx]
+      : { insert: btn.dataset.insert || '', cursor: parseInt(btn.dataset.cursor || '0', 10) };
+    insertRibbonItem(item);
   });
 
   // ===== Ribbon Customization Modal =====
+  const $ribbonNewShortcut = document.getElementById('ribbon-new-shortcut');
+  $ribbonNewShortcut.addEventListener('focus', () => {
+    recordingRibbonIdx = -1;
+    $ribbonNewShortcut.classList.add('recording');
+    if (!$ribbonNewShortcut.value) $ribbonNewShortcut.placeholder = 'Nyomj gombot…';
+  });
+  $ribbonNewShortcut.addEventListener('blur', () => {
+    $ribbonNewShortcut.classList.remove('recording');
+    $ribbonNewShortcut.placeholder = 'Gyorsgomb…';
+  });
+  $ribbonNewShortcut.addEventListener('keydown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      $ribbonNewShortcut.blur();
+      return;
+    }
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      $ribbonNewShortcut.value = '';
+      return;
+    }
+    const sc = eventToShortcutString(e, false);
+    if (sc) {
+      $ribbonNewShortcut.value = sc;
+      $ribbonNewShortcut.blur();
+    } else {
+      showToast('Használj Alt, Ctrl vagy F2–F12 kombinációt (pl. Alt+1).');
+    }
+  });
+
   document.getElementById('btn-customize-ribbon').addEventListener('click', () => {
+    recordingRibbonIdx = -1;
     renderRibbonManageList();
     $ribbonModal.classList.remove('hidden');
     document.getElementById('ribbon-new-label').focus();
   });
 
   function closeRibbonModal() {
+    recordingRibbonIdx = -1;
     $ribbonModal.classList.add('hidden');
   }
 
@@ -1779,18 +1965,24 @@
     const label = document.getElementById('ribbon-new-label').value.trim();
     const insert = document.getElementById('ribbon-new-insert').value;
     const cursor = parseInt(document.getElementById('ribbon-new-cursor').value || '0', 10) || 0;
+    const shortcut = ($ribbonNewShortcut.value || '').trim();
     if (!label || !insert) return;
-    ribbonItems.push({ label, insert, cursor, title: insert });
+    if (shortcut) {
+      ribbonItems.forEach(it => { if (it.shortcut === shortcut) it.shortcut = ''; });
+    }
+    ribbonItems.push({ label, insert, cursor, shortcut, title: insert });
     saveRibbon();
     renderRibbon();
     renderRibbonManageList();
     document.getElementById('ribbon-new-label').value = '';
     document.getElementById('ribbon-new-insert').value = '';
     document.getElementById('ribbon-new-cursor').value = '0';
-    showToast(`Hozzáadva a gyorsbevitelhez: ${label}`);
+    $ribbonNewShortcut.value = '';
+    showToast(`Hozzáadva a gyorsbevitelhez: ${label}` + (shortcut ? ` (${shortcut})` : ''));
   });
 
   document.getElementById('btn-reset-ribbon').addEventListener('click', () => {
+    recordingRibbonIdx = -1;
     ribbonItems = DEFAULT_RIBBON.map(x => Object.assign({}, x));
     saveRibbon();
     renderRibbon();
@@ -1798,15 +1990,28 @@
     showToast('Gyorsbevitel alapértelmezettek visszaállítva.');
   });
 
-  // ===== View Settings Popover =====
+  const $btnExportMenu = document.getElementById('btn-export-menu');
+  const $exportPopover = document.getElementById('export-popover');
+
+  // ===== View & Export Popovers =====
   $btnViewSettings.addEventListener('click', (e) => {
     e.stopPropagation();
+    $exportPopover.classList.add('hidden');
     $viewPopover.classList.toggle('hidden');
+  });
+
+  $btnExportMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    $viewPopover.classList.add('hidden');
+    $exportPopover.classList.toggle('hidden');
   });
 
   document.addEventListener('click', (e) => {
     if (!$viewPopover.contains(e.target) && e.target !== $btnViewSettings) {
       $viewPopover.classList.add('hidden');
+    }
+    if (!$exportPopover.contains(e.target) && e.target !== $btnExportMenu) {
+      $exportPopover.classList.add('hidden');
     }
   });
 
@@ -2247,7 +2452,8 @@
     }},
     { name: 'Mentés .matlap fájlként', sub: 'Ctrl+S', run: () => saveDocument(false, false) },
     { name: 'Mentés másként… (hely kiválasztása)', sub: 'Ctrl+Shift+S', run: () => saveDocument(false, true) },
-    { name: 'Exportálás PDF-be / Nyomtatás', sub: 'Ctrl+P', run: printDocument },
+    { name: 'Exportálás PDF-be / Nyomtatás', sub: 'Ctrl+P', run: () => openExportModal('pdf') },
+    { name: 'Exportálás Markdown (.md) fájlba', sub: 'Markdown', run: () => openExportModal('md') },
     { name: 'Fájl megnyitása (.matlap)', sub: 'Ctrl+O', run: triggerOpenFile },
     { name: 'Új üres dokumentum', sub: 'Új fájl', run: createNewDoc },
     { name: 'Minta jegyzet betöltése (példákkal)', sub: 'Példa', run: () => {
@@ -2262,9 +2468,10 @@
     { name: 'Új szöveg / magyarázat sor ($...$ matekkal)', sub: 'Shift+Enter', run: () => insertBlockAfter(focusedBlockId, 'text', '') },
     { name: 'Interaktív függvénygrafikon beszúrása', sub: 'Ctrl+G', run: () => insertBlockAfter(focusedBlockId, 'graph', 'x^2 - 4x + 3') },
     { name: 'Sablon: 2×2 Mátrix létrehozása', sub: 'A = [1, 2; 3, 4]', run: () => insertBlockAfter(focusedBlockId, 'math', 'A = [1, 2; 3, 4]') },
+    { name: 'Megtekintés mód be/kikapcsolása (csak olvasható)', sub: 'Ctrl+E', run: () => setViewMode(!isViewMode) },
     { name: 'Világos / Sötét téma váltása', sub: 'Téma', run: toggleTheme },
-    { name: 'Dokumentum másolása LaTeX formátumban', sub: 'LaTeX', run: exportLatex },
-    { name: 'Nyomtatás / Mentés PDF-be', sub: 'Ctrl+P', run: printDocument }
+    { name: 'Exportálás LaTeX (.tex) formátumba', sub: 'LaTeX', run: () => openExportModal('latex') },
+    { name: 'Nyomtatás / Mentés PDF-be', sub: 'Ctrl+P', run: () => openExportModal('pdf') }
   ];
 
   function openCmdPalette() {
@@ -2595,6 +2802,15 @@
         } else if (res.startsWith('ERR:')) {
           showToast('⚠ ' + res.slice(4));
         }
+      } else if (msg.startsWith('EXPORT_FILE_DONE:')) {
+        const res = msg.slice(17);
+        if (res.startsWith('OK:')) {
+          const fname = res.slice(3);
+          $statusMessage.textContent = 'Exportálva: ' + fname;
+          showToast('✓ Sikeresen exportálva: ' + fname);
+        } else if (res.startsWith('ERR:')) {
+          showToast('⚠ ' + res.slice(4));
+        }
       } else if (msg.startsWith('DELETED:')) {
         const deletedPath = msg.slice(8);
         if (currentFilePath && (currentFilePath === deletedPath || currentFilePath.startsWith(deletedPath + '\\'))) {
@@ -2612,64 +2828,497 @@
     });
   }
 
-  function exportLatex() {
-    const lines = [`% ${doc.title}`, ''];
-    doc.pages.forEach((page, idx) => {
-      if (idx > 0) lines.push('\\newpage', '');
-      page.blocks.forEach(b => {
-        if (b.type === 'heading') lines.push(`\\section*{${b.content}}`);
-        else if (b.type === 'text') {
-          const converted = (b.content || '').replace(/\$([^$\n]+)\$/g, (_, m) => `$${window.MatLapRenderer.toLatex(m)}$`);
-          lines.push(converted);
-        } else if (b.type === 'math' && b.content.trim()) {
-          lines.push(`\\[ ${window.MatLapRenderer.toLatex(b.content)} \\]`);
-        }
+  // ===== Export Settings & Exporters (PDF / Markdown / LaTeX) =====
+  const EXPORT_OPTS_KEY = 'matlap_export_opts_v1';
+  const defaultExportOpts = {
+    format: 'pdf',
+    pdfSize: 'A4',
+    pdfOrientation: 'portrait',
+    pdfMargin: 'normal',
+    pdfScale: 1,
+    pdfTheme: 'light',
+    pdfHeader: true,
+    pdfPageNumbers: true,
+    pdfResults: true,
+    pdfStepCheck: false,
+    pdfPageHeaders: true,
+    pdfPageBreaks: true,
+    pdfCurrentOnly: false,
+    mdMathStyle: 'latex',
+    mdGraphs: 'expr',
+    mdTitle: true,
+    mdResults: true,
+    mdPageSep: true,
+    mdCurrentOnly: false,
+    texStandalone: true,
+    texResults: true,
+    texPageBreaks: true,
+    texCurrentOnly: false
+  };
+
+  let exportOpts = { ...defaultExportOpts };
+  try {
+    const rawExp = localStorage.getItem(EXPORT_OPTS_KEY);
+    if (rawExp) exportOpts = { ...defaultExportOpts, ...JSON.parse(rawExp) };
+  } catch (_) {}
+
+  function saveExportOpts() {
+    try { localStorage.setItem(EXPORT_OPTS_KEY, JSON.stringify(exportOpts)); } catch (_) {}
+  }
+
+  const $exportModal = document.getElementById('export-modal');
+  const $exportFormatTabs = document.getElementById('export-format-tabs');
+  const $exportPanelPdf = document.getElementById('export-panel-pdf');
+  const $exportPanelMd = document.getElementById('export-panel-md');
+  const $exportPanelLatex = document.getElementById('export-panel-latex');
+  const $btnExportConfirm = document.getElementById('btn-export-confirm');
+  const $btnExportCopy = document.getElementById('btn-export-copy');
+
+  function syncExportModalFromOpts() {
+    document.getElementById('exp-pdf-size').value = exportOpts.pdfSize;
+    document.getElementById('exp-pdf-orientation').value = exportOpts.pdfOrientation;
+    document.getElementById('exp-pdf-margin').value = exportOpts.pdfMargin;
+    document.getElementById('exp-pdf-scale').value = String(exportOpts.pdfScale);
+    document.getElementById('exp-pdf-theme').value = exportOpts.pdfTheme;
+    document.getElementById('exp-pdf-header').checked = !!exportOpts.pdfHeader;
+    document.getElementById('exp-pdf-page-numbers').checked = !!exportOpts.pdfPageNumbers;
+    document.getElementById('exp-pdf-results').checked = !!exportOpts.pdfResults;
+    document.getElementById('exp-pdf-step-check').checked = !!exportOpts.pdfStepCheck;
+    document.getElementById('exp-pdf-page-headers').checked = !!exportOpts.pdfPageHeaders;
+    document.getElementById('exp-pdf-page-breaks').checked = !!exportOpts.pdfPageBreaks;
+    document.getElementById('exp-pdf-current-only').checked = !!exportOpts.pdfCurrentOnly;
+
+    document.getElementById('exp-md-math-style').value = exportOpts.mdMathStyle;
+    document.getElementById('exp-md-graphs').value = exportOpts.mdGraphs;
+    document.getElementById('exp-md-title').checked = !!exportOpts.mdTitle;
+    document.getElementById('exp-md-results').checked = !!exportOpts.mdResults;
+    document.getElementById('exp-md-page-sep').checked = !!exportOpts.mdPageSep;
+    document.getElementById('exp-md-current-only').checked = !!exportOpts.mdCurrentOnly;
+
+    document.getElementById('exp-tex-standalone').checked = !!exportOpts.texStandalone;
+    document.getElementById('exp-tex-results').checked = !!exportOpts.texResults;
+    document.getElementById('exp-tex-page-breaks').checked = !!exportOpts.texPageBreaks;
+    document.getElementById('exp-tex-current-only').checked = !!exportOpts.texCurrentOnly;
+
+    setExportFormatTab(exportOpts.format);
+  }
+
+  function readExportOptsFromModal() {
+    exportOpts.pdfSize = document.getElementById('exp-pdf-size').value;
+    exportOpts.pdfOrientation = document.getElementById('exp-pdf-orientation').value;
+    exportOpts.pdfMargin = document.getElementById('exp-pdf-margin').value;
+    exportOpts.pdfScale = parseFloat(document.getElementById('exp-pdf-scale').value) || 1;
+    exportOpts.pdfTheme = document.getElementById('exp-pdf-theme').value;
+    exportOpts.pdfHeader = document.getElementById('exp-pdf-header').checked;
+    exportOpts.pdfPageNumbers = document.getElementById('exp-pdf-page-numbers').checked;
+    exportOpts.pdfResults = document.getElementById('exp-pdf-results').checked;
+    exportOpts.pdfStepCheck = document.getElementById('exp-pdf-step-check').checked;
+    exportOpts.pdfPageHeaders = document.getElementById('exp-pdf-page-headers').checked;
+    exportOpts.pdfPageBreaks = document.getElementById('exp-pdf-page-breaks').checked;
+    exportOpts.pdfCurrentOnly = document.getElementById('exp-pdf-current-only').checked;
+
+    exportOpts.mdMathStyle = document.getElementById('exp-md-math-style').value;
+    exportOpts.mdGraphs = document.getElementById('exp-md-graphs').value;
+    exportOpts.mdTitle = document.getElementById('exp-md-title').checked;
+    exportOpts.mdResults = document.getElementById('exp-md-results').checked;
+    exportOpts.mdPageSep = document.getElementById('exp-md-page-sep').checked;
+    exportOpts.mdCurrentOnly = document.getElementById('exp-md-current-only').checked;
+
+    exportOpts.texStandalone = document.getElementById('exp-tex-standalone').checked;
+    exportOpts.texResults = document.getElementById('exp-tex-results').checked;
+    exportOpts.texPageBreaks = document.getElementById('exp-tex-page-breaks').checked;
+    exportOpts.texCurrentOnly = document.getElementById('exp-tex-current-only').checked;
+    saveExportOpts();
+  }
+
+  function setExportFormatTab(fmt) {
+    exportOpts.format = fmt;
+    $exportFormatTabs.querySelectorAll('.seg-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.format === fmt);
+    });
+    $exportPanelPdf.classList.toggle('hidden', fmt !== 'pdf');
+    $exportPanelMd.classList.toggle('hidden', fmt !== 'md');
+    $exportPanelLatex.classList.toggle('hidden', fmt !== 'latex');
+
+    if (fmt === 'pdf') {
+      $btnExportConfirm.textContent = 'Exportálás PDF-be';
+      $btnExportCopy.classList.add('hidden');
+    } else if (fmt === 'md') {
+      $btnExportConfirm.textContent = 'Mentés .md fájlba';
+      $btnExportCopy.classList.remove('hidden');
+    } else {
+      $btnExportConfirm.textContent = 'Mentés .tex fájlba';
+      $btnExportCopy.classList.remove('hidden');
+    }
+  }
+
+  function openExportModal(initialFormat) {
+    $exportPopover.classList.add('hidden');
+    if (initialFormat) exportOpts.format = initialFormat;
+    syncExportModalFromOpts();
+    $exportModal.classList.remove('hidden');
+  }
+
+  function closeExportModal() {
+    $exportModal.classList.add('hidden');
+  }
+
+  function getCleanExportBaseName() {
+    return (doc.title || 'MatLap-jegyzet').replace(/[<>:"/\\|?*]/g, '').trim() || 'MatLap-jegyzet';
+  }
+
+  function formatMatrixToLatex(mat) {
+    const rows = mat.map(r => r.map(v => (typeof v === 'number' ? String(Number(v.toFixed(6))) : String(v))).join(' & '));
+    return `\\begin{pmatrix} ${rows.join(' \\\\ ')} \\end{pmatrix}`;
+  }
+
+  function formatEvalResultLatex(ev) {
+    if (!ev || ev.kind === 'empty' || ev.kind === 'error') return '';
+    if (ev.matrixValue) return `= ${formatMatrixToLatex(ev.matrixValue)}`;
+    if (!ev.display) return '';
+    let d = ev.display.trim();
+    if (d.startsWith('⇒')) {
+      return `\\Rightarrow ${window.MatLapRenderer.toLatex(d.slice(1).trim())}`;
+    }
+    if (d.startsWith('=')) {
+      return `= ${window.MatLapRenderer.toLatex(d.slice(1).trim())}`;
+    }
+    return `\\quad \\text{(${d.replace(/[{}]/g, '')})}`;
+  }
+
+  function generateMarkdown(opts) {
+    const flatBlocks = getAllBlocks().map(item => item.block);
+    const { results } = window.MatLapEngine.evaluateDocument(flatBlocks, false);
+    const pages = opts.mdCurrentOnly
+      ? doc.pages.filter(p => p.id === activePageId)
+      : doc.pages;
+
+    const lines = [];
+    if (opts.mdTitle) {
+      lines.push(`# ${doc.title || 'MatLap Jegyzet'}`);
+      lines.push('');
+      lines.push(`> Készült a MatLap alkalmazással · ${new Date().toLocaleDateString('hu-HU')}`);
+      lines.push('');
+    }
+
+    const useLatex = opts.mdMathStyle === 'latex';
+    const showPageHeading = opts.mdPageSep && pages.length > 1;
+
+    pages.forEach((page, pIdx) => {
+      if (showPageHeading) {
+        if (pIdx > 0) lines.push('---', '');
+        lines.push(`## ${page.name || page.title || ((pIdx + 1) + '. lap')}`);
         lines.push('');
+      }
+
+      page.blocks.forEach(b => {
+        if (b.type === 'heading') {
+          const text = (b.content || '').trim();
+          if (text) {
+            lines.push(`${showPageHeading ? '###' : '##'} ${text}`, '');
+          }
+        } else if (b.type === 'text') {
+          const raw = b.content || '';
+          if (raw.trim()) {
+            const converted = useLatex
+              ? raw.replace(/\$([^$\n]+)\$/g, (_, m) => `$${window.MatLapRenderer.toLatex(m)}$`)
+              : raw;
+            lines.push(converted, '');
+          }
+        } else if (b.type === 'math') {
+          const raw = (b.content || '').trim();
+          if (!raw) return;
+          const ev = results.get(b.id);
+          if (useLatex) {
+            let tex = window.MatLapRenderer.toLatex(raw);
+            if (opts.mdResults && ev) {
+              const resTex = formatEvalResultLatex(ev);
+              if (resTex) tex += ` \\quad ${resTex}`;
+            }
+            lines.push('$$', tex, '$$', '');
+          } else {
+            const resSuffix = (opts.mdResults && ev && ev.display && ev.kind !== 'error')
+              ? `   # ${ev.display}`
+              : '';
+            lines.push('```matlap', raw + resSuffix, '```', '');
+          }
+        } else if (b.type === 'table' && b.table && Array.isArray(b.table.rows) && b.table.rows.length > 0) {
+          const rows = b.table.rows;
+          const aligns = Array.isArray(b.table.aligns) ? b.table.aligns : [];
+          const colCount = rows[0].length;
+          const fmtCell = (val) => {
+            let s = String(val ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
+            if (useLatex) {
+              s = s.replace(/\$([^$\n]+)\$/g, (_, m) => `$${window.MatLapRenderer.toLatex(m)}$`);
+            }
+            return s;
+          };
+          lines.push('| ' + rows[0].map(fmtCell).join(' | ') + ' |');
+          const sepCells = [];
+          for (let c = 0; c < colCount; c++) {
+            const al = (aligns[0] && aligns[0][c]) || (aligns[1] && aligns[1][c]) || 'left';
+            if (al === 'center') sepCells.push(':---:');
+            else if (al === 'right') sepCells.push('---:');
+            else sepCells.push('---');
+          }
+          lines.push('| ' + sepCells.join(' | ') + ' |');
+          for (let r = 1; r < rows.length; r++) {
+            lines.push('| ' + rows[r].map(fmtCell).join(' | ') + ' |');
+          }
+          lines.push('');
+        } else if (b.type === 'image' && b.content) {
+          const cap = (b.caption || '').trim();
+          lines.push(`![${cap || 'Beszúrt kép'}](${b.content})`);
+          if (cap) lines.push(`*${cap}*`);
+          lines.push('');
+        } else if (b.type === 'graph' && (b.content || '').trim()) {
+          if (opts.mdGraphs === 'none') return;
+          const exprs = b.content.split(';').map(s => s.trim()).filter(Boolean);
+          if (opts.mdGraphs === 'image') {
+            const rowEl = $pagesContainer.querySelector(`.block-row[data-id="${b.id}"]`);
+            const canvas = rowEl && rowEl.querySelector('canvas.graph-canvas');
+            if (canvas) {
+              try {
+                const dataUrl = canvas.toDataURL('image/png');
+                lines.push(`![Grafikon: ${exprs.join(', ')}](${dataUrl})`, '');
+                return;
+              } catch (_) {}
+            }
+          }
+          const formatted = exprs.map(ex => useLatex ? `$${window.MatLapRenderer.toLatex(ex)}$` : `\`${ex}\``).join(', ');
+          lines.push(`**Grafikon:** ${formatted}`, '');
+        }
       });
     });
-    navigator.clipboard?.writeText(lines.join('\n'))
-      .then(() => showToast('LaTeX kód a vágólapra másolva!'))
-      .catch(() => showToast('Nem sikerült a vágólapra másolni.'));
+
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  }
+
+  function generateLatex(opts) {
+    const flatBlocks = getAllBlocks().map(item => item.block);
+    const { results } = window.MatLapEngine.evaluateDocument(flatBlocks, false);
+    const pages = opts.texCurrentOnly
+      ? doc.pages.filter(p => p.id === activePageId)
+      : doc.pages;
+
+    const body = [];
+    pages.forEach((page, idx) => {
+      if (idx > 0 && opts.texPageBreaks) body.push('\\newpage', '');
+      page.blocks.forEach(b => {
+        if (b.type === 'heading' && (b.content || '').trim()) {
+          body.push(`\\section*{${b.content}}`, '');
+        } else if (b.type === 'text' && (b.content || '').trim()) {
+          const converted = (b.content || '').replace(/\$([^$\n]+)\$/g, (_, m) => `$${window.MatLapRenderer.toLatex(m)}$`);
+          body.push(converted, '');
+        } else if (b.type === 'math' && (b.content || '').trim()) {
+          let tex = window.MatLapRenderer.toLatex(b.content);
+          if (opts.texResults) {
+            const resTex = formatEvalResultLatex(results.get(b.id));
+            if (resTex) tex += ` \\quad ${resTex}`;
+          }
+          body.push(`\\[ ${tex} \\]`, '');
+        } else if (b.type === 'table' && b.table && Array.isArray(b.table.rows) && b.table.rows.length > 0) {
+          const cols = b.table.rows[0].length;
+          const colSpec = 'l'.repeat(cols);
+          body.push('\\begin{center}', `\\begin{tabular}{${colSpec}}`, '\\hline');
+          b.table.rows.forEach((r, ri) => {
+            const rowStr = r.map(c => String(c ?? '').replace(/([&#%_{}])/g, '\\$1')).join(' & ');
+            body.push(rowStr + ' \\\\');
+            if (ri === 0) body.push('\\hline');
+          });
+          body.push('\\hline', '\\end{tabular}', '\\end{center}', '');
+        }
+      });
+    });
+
+    if (!opts.texStandalone) {
+      return `% ${doc.title || 'MatLap Jegyzet'}\n\n` + body.join('\n');
+    }
+
+    const safeTitle = (doc.title || 'MatLap Jegyzet').replace(/([&#%_{}])/g, '\\$1');
+    return [
+      '\\documentclass[12pt,a4paper]{article}',
+      '\\usepackage[utf8]{inputenc}',
+      '\\usepackage[T1]{fontenc}',
+      '\\usepackage[magyar]{babel}',
+      '\\usepackage{amsmath,amssymb}',
+      '\\usepackage[margin=20mm]{geometry}',
+      '',
+      `\\title{${safeTitle}}`,
+      '\\date{\\today}',
+      '',
+      '\\begin{document}',
+      '\\maketitle',
+      '',
+      body.join('\n').trim(),
+      '',
+      '\\end{document}',
+      ''
+    ].join('\n');
+  }
+
+  function saveExportedTextFile(ext, content) {
+    const cleanName = getCleanExportBaseName();
+    const filename = `${cleanName}.${ext}`;
+    if (hasNativeBridge()) {
+      window.chrome.webview.postMessage(`EXPORT_FILE:${ext}\n${filename}\n${content}`);
+      return;
+    }
+    const mime = ext === 'md' ? 'text/markdown;charset=utf-8' : 'application/x-tex;charset=utf-8';
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`✓ Sikeresen exportálva: ${filename}`);
+  }
+
+  function exportLatex() {
+    openExportModal('latex');
   }
 
   let pdfRestoreState = null;
 
   function finishPdfExportCleanup() {
     if (!pdfRestoreState) return;
-    const { wasTabs } = pdfRestoreState;
+    const { prevPageMode } = pdfRestoreState;
     pdfRestoreState = null;
-    if (wasTabs) {
-      settings.pageViewMode = 'tabs';
+
+    const dynStyle = document.getElementById('matlap-print-style');
+    if (dynStyle) dynStyle.remove();
+
+    document.documentElement.classList.remove('pdf-dark-mode');
+    document.body.classList.remove(
+      'pdf-hide-header',
+      'pdf-hide-results',
+      'pdf-hide-step-check',
+      'pdf-hide-page-headers',
+      'pdf-no-page-break'
+    );
+
+    if (settings.pageViewMode !== prevPageMode) {
+      settings.pageViewMode = prevPageMode;
       renderAll();
     }
   }
 
-  function printDocument() {
+  window.addEventListener('afterprint', () => {
+    finishPdfExportCleanup();
+  });
+
+  function runPdfExport(opts) {
+    closeExportModal();
+
     document.getElementById('print-title').textContent = doc.title || 'MatLap Jegyzet';
     document.getElementById('print-meta').textContent = 'Készült a MatLap alkalmazással · ' + new Date().toLocaleDateString('hu-HU');
 
-    const wasTabs = settings.pageViewMode === 'tabs';
-    if (wasTabs) {
-      settings.pageViewMode = 'scroll';
+    const prevPageMode = settings.pageViewMode;
+    const targetPageMode = opts.pdfCurrentOnly ? 'tabs' : 'scroll';
+    const isDarkPdf = opts.pdfTheme === 'dark';
+
+    pdfRestoreState = { prevPageMode };
+
+    // Apply print-only classes (never alters visible screen theme!)
+    document.body.classList.toggle('pdf-hide-header', !opts.pdfHeader);
+    document.body.classList.toggle('pdf-hide-results', !opts.pdfResults);
+    document.body.classList.toggle('pdf-hide-step-check', !opts.pdfStepCheck);
+    document.body.classList.toggle('pdf-hide-page-headers', !opts.pdfPageHeaders);
+    document.body.classList.toggle('pdf-no-page-break', !opts.pdfPageBreaks);
+    document.documentElement.classList.toggle('pdf-dark-mode', isDarkPdf);
+
+    // Switch page mode if needed
+    if (settings.pageViewMode !== targetPageMode) {
+      settings.pageViewMode = targetPageMode;
       renderPages();
       recalculateAll();
     }
 
+    // Paper sizes (inches) & margins (mm / inches)
+    const paperSizes = {
+      A4: { w: 8.27, h: 11.69, css: 'A4' },
+      A5: { w: 5.83, h: 8.27, css: 'A5' },
+      Letter: { w: 8.5, h: 11.0, css: 'letter' },
+      Legal: { w: 8.5, h: 14.0, css: 'legal' }
+    };
+    const marginPresets = {
+      none: { mm: 0, inch: 0 },
+      narrow: { mm: 8, inch: 0.315 },
+      normal: { mm: 15, inch: 0.59 },
+      wide: { mm: 25, inch: 0.984 }
+    };
+    const paper = paperSizes[opts.pdfSize] || paperSizes.A4;
+    const marg = marginPresets[opts.pdfMargin] || marginPresets.normal;
+    const isLandscape = opts.pdfOrientation === 'landscape';
+    const scale = Math.max(0.5, Math.min(2, Number(opts.pdfScale) || 1));
+
+    // Dynamic @page style (also fixes browser print & dark full-bleed padding)
+    let dynStyle = document.getElementById('matlap-print-style');
+    if (dynStyle) dynStyle.remove();
+    dynStyle = document.createElement('style');
+    dynStyle.id = 'matlap-print-style';
+    if (isDarkPdf) {
+      dynStyle.textContent = `
+        @page { size: ${paper.css} ${opts.pdfOrientation}; margin: 0; background: #1b2029; }
+        @media print {
+          .paper-sheet { padding: ${marg.mm}mm !important; }
+        }
+      `;
+    } else {
+      dynStyle.textContent = `
+        @page { size: ${paper.css} ${opts.pdfOrientation}; margin: ${marg.mm}mm; background: #ffffff; }
+      `;
+    }
+    document.head.appendChild(dynStyle);
+
     if (hasNativeBridge()) {
-      pdfRestoreState = { wasTabs };
-      const cleanName = (doc.title || 'MatLap-jegyzet').replace(/[<>:"/\\|?*]/g, '').trim() || 'MatLap-jegyzet';
+      const cleanName = getCleanExportBaseName();
+      const showFooter = !!opts.pdfPageNumbers && !isDarkPdf;
+      const bottomMarginIn = showFooter ? Math.max(marg.inch, 0.45) : marg.inch;
+
+      const cdpParams = {
+        landscape: isLandscape,
+        displayHeaderFooter: showFooter,
+        printBackground: true,
+        preferCSSPageSize: false,
+        paperWidth: paper.w,
+        paperHeight: paper.h,
+        marginTop: isDarkPdf ? 0 : marg.inch,
+        marginBottom: isDarkPdf ? 0 : bottomMarginIn,
+        marginLeft: isDarkPdf ? 0 : marg.inch,
+        marginRight: isDarkPdf ? 0 : marg.inch,
+        scale: scale
+      };
+
+      if (showFooter) {
+        cdpParams.headerTemplate = '<div></div>';
+        cdpParams.footerTemplate =
+          '<div style="width:100%;font-size:9px;font-family:Segoe UI,Arial,sans-serif;color:#64748b;text-align:center;padding:0 12px;">' +
+          '<span class="pageNumber"></span> / <span class="totalPages"></span>' +
+          '</div>';
+      }
+
+      // Wait two frames so theme & canvases fully repaint before PDF capture
       requestAnimationFrame(() => {
-        window.chrome.webview.postMessage('EXPORT_PDF:' + cleanName + '.pdf');
+        requestAnimationFrame(() => {
+          window.chrome.webview.postMessage('EXPORT_PDF:' + cleanName + '.pdf\n' + JSON.stringify(cdpParams));
+        });
       });
       return;
     }
 
     // Browser fallback
-    window.print();
-    if (wasTabs) {
-      settings.pageViewMode = 'tabs';
-      renderAll();
-    }
+    requestAnimationFrame(() => {
+      window.print();
+      setTimeout(finishPdfExportCleanup, 300);
+    });
+  }
+
+  function printDocument() {
+    openExportModal('pdf');
   }
 
   function toggleTheme() {
@@ -2761,9 +3410,51 @@
   document.getElementById('btn-new-doc').addEventListener('click', createNewDoc);
   document.getElementById('btn-save').addEventListener('click', () => saveDocument(false, false));
   document.getElementById('btn-save-as').addEventListener('click', () => saveDocument(false, true));
-  document.getElementById('btn-pdf').addEventListener('click', printDocument);
+  document.getElementById('btn-pdf').addEventListener('click', () => openExportModal('pdf'));
+  document.getElementById('btn-export-md').addEventListener('click', () => openExportModal('md'));
   document.getElementById('btn-import').addEventListener('click', triggerOpenFile);
-  document.getElementById('btn-export-latex').addEventListener('click', exportLatex);
+  document.getElementById('btn-export-latex').addEventListener('click', () => openExportModal('latex'));
+
+  // Export Modal wiring
+  $exportFormatTabs.querySelectorAll('.seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      setExportFormatTab(btn.dataset.format);
+      saveExportOpts();
+    });
+  });
+  document.getElementById('btn-close-export').addEventListener('click', closeExportModal);
+  document.getElementById('btn-export-cancel').addEventListener('click', closeExportModal);
+  $exportModal.addEventListener('click', (e) => { if (e.target === $exportModal) closeExportModal(); });
+
+  $btnExportCopy.addEventListener('click', () => {
+    readExportOptsFromModal();
+    if (exportOpts.format === 'md') {
+      const md = generateMarkdown(exportOpts);
+      navigator.clipboard?.writeText(md)
+        .then(() => { closeExportModal(); showToast('Markdown kód a vágólapra másolva!'); })
+        .catch(() => showToast('Nem sikerült a vágólapra másolni.'));
+    } else if (exportOpts.format === 'latex') {
+      const tex = generateLatex(exportOpts);
+      navigator.clipboard?.writeText(tex)
+        .then(() => { closeExportModal(); showToast('LaTeX kód a vágólapra másolva!'); })
+        .catch(() => showToast('Nem sikerült a vágólapra másolni.'));
+    }
+  });
+
+  $btnExportConfirm.addEventListener('click', () => {
+    readExportOptsFromModal();
+    if (exportOpts.format === 'pdf') {
+      runPdfExport(exportOpts);
+    } else if (exportOpts.format === 'md') {
+      const md = generateMarkdown(exportOpts);
+      closeExportModal();
+      saveExportedTextFile('md', md);
+    } else if (exportOpts.format === 'latex') {
+      const tex = generateLatex(exportOpts);
+      closeExportModal();
+      saveExportedTextFile('tex', tex);
+    }
+  });
   document.getElementById('btn-add-math').addEventListener('click', () => insertBlockAfter(focusedBlockId, 'math', ''));
   document.getElementById('btn-add-text').addEventListener('click', () => insertBlockAfter(focusedBlockId, 'text', ''));
   document.getElementById('btn-add-heading').addEventListener('click', () => insertBlockAfter(focusedBlockId, 'heading', ''));
@@ -2774,11 +3465,16 @@
     if (e.target.files[0]) insertImageFromFile(e.target.files[0]);
     e.target.value = '';
   });
-  $btnToggleWhiteboard.addEventListener('click', () => setWhiteboardOpen(!isWhiteboardOpen));
+  $btnToggleWhiteboard.addEventListener('click', () => {
+    if (isViewMode) return;
+    setWhiteboardOpen(!isWhiteboardOpen);
+  });
+  document.getElementById('btn-toggle-view-mode').addEventListener('click', () => setViewMode(!isViewMode));
+  document.getElementById('toggle-view-mode').addEventListener('change', (e) => setViewMode(e.target.checked));
 
   // Paste image directly from clipboard (Ctrl+V)
   window.addEventListener('paste', (e) => {
-    if (isWhiteboardOpen) return;
+    if (isWhiteboardOpen || isViewMode) return;
     const items = e.clipboardData?.items;
     if (!items) return;
     for (const item of items) {
@@ -2806,6 +3502,56 @@
   $shortcutsModal.addEventListener('click', (e) => { if (e.target === $shortcutsModal) $shortcutsModal.classList.add('hidden'); });
 
   window.addEventListener('keydown', (e) => {
+    // 1. Recording a shortcut for an existing Quick Ribbon item
+    if (recordingRibbonIdx !== -1 && !$ribbonModal.classList.contains('hidden')) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        recordingRibbonIdx = -1;
+        renderRibbonManageList();
+        return;
+      }
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        const idx = recordingRibbonIdx;
+        recordingRibbonIdx = -1;
+        assignRibbonShortcut(idx, '');
+        showToast('Gyorsgomb törölve.');
+        return;
+      }
+      const sc = eventToShortcutString(e, false);
+      if (sc) {
+        const idx = recordingRibbonIdx;
+        const lbl = ribbonItems[idx]?.label || '';
+        recordingRibbonIdx = -1;
+        assignRibbonShortcut(idx, sc);
+        showToast(`Gyorsgomb beállítva (${lbl}): ${sc}`);
+      }
+      return;
+    }
+
+    // 2. Execute Quick Ribbon keyboard shortcuts while editing/typing
+    if (!isWhiteboardOpen && !isViewMode) {
+      const anyModalOpen = !$cmdModal.classList.contains('hidden') ||
+        !$notebooksModal.classList.contains('hidden') ||
+        !$ribbonModal.classList.contains('hidden') ||
+        !$shortcutsModal.classList.contains('hidden') ||
+        !$confirmDeleteModal.classList.contains('hidden') ||
+        !$exportModal.classList.contains('hidden') ||
+        !$unsavedCloseModal.classList.contains('hidden');
+      if (!anyModalOpen) {
+        const sc = eventToShortcutString(e, false);
+        if (sc) {
+          const match = ribbonItems.find(it => it.shortcut && it.shortcut === sc);
+          if (match) {
+            e.preventDefault();
+            e.stopPropagation();
+            insertRibbonItem(match);
+            return;
+          }
+        }
+      }
+    }
+
     if (isWhiteboardOpen && !e.target.matches('input, textarea')) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault(); whiteboardCtrl?.undo(); return;
@@ -2856,13 +3602,14 @@
         }
       }
     }
-    if (!isWhiteboardOpen && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    if (!isWhiteboardOpen && !isViewMode && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       // Do not hijack arrows when Command Palette or any modal is open
       const modalOpen = !$cmdModal.classList.contains('hidden') ||
         !$notebooksModal.classList.contains('hidden') ||
         !$ribbonModal.classList.contains('hidden') ||
         !$shortcutsModal.classList.contains('hidden') ||
         !$confirmDeleteModal.classList.contains('hidden') ||
+        !$exportModal.classList.contains('hidden') ||
         !$unsavedCloseModal.classList.contains('hidden');
       if (!modalOpen && !e.target.matches('select, .page-rename-input, .doc-title-input')) {
         const visible = settings.pageViewMode === 'tabs'
@@ -2883,24 +3630,24 @@
         }
       }
     }
-    if (!isWhiteboardOpen && e.shiftKey && !e.altKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    if (!isWhiteboardOpen && !isViewMode && e.shiftKey && !e.altKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       extendBlockSelectionByArrow(e.key === 'ArrowUp' ? -1 : 1);
       return;
     }
-    if (!isWhiteboardOpen && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    if (!isWhiteboardOpen && !isViewMode && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       moveBlocksByKeyboard(e.key === 'ArrowUp' ? -1 : 1);
       return;
     }
-    if (!isWhiteboardOpen && selectedBlockIds.size > 0 && (e.key === 'Delete' || e.key === 'Backspace')) {
+    if (!isWhiteboardOpen && !isViewMode && selectedBlockIds.size > 0 && (e.key === 'Delete' || e.key === 'Backspace')) {
       if (!e.target.matches('input, textarea') || selectedBlockIds.size > 1) {
         e.preventDefault();
         deleteSelectedBlocks();
         return;
       }
     }
-    if (!isWhiteboardOpen && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+    if (!isWhiteboardOpen && !isViewMode && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
       const inField = e.target.matches('input, textarea');
       // If not in an input, OR all text inside the input is already selected -> select all blocks!
       const alreadyAllSelected = inField && e.target.selectionStart === 0 && e.target.selectionEnd === e.target.value.length;
@@ -2932,16 +3679,26 @@
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
       e.preventDefault();
       triggerOpenFile();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') {
+      e.preventDefault();
+      setViewMode(!isViewMode);
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+      if (isViewMode) return;
       e.preventDefault();
       applyBold();
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
+      if (isViewMode) return;
       e.preventDefault();
       applyItalic();
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'u') {
+      if (isViewMode) return;
       e.preventDefault();
       applyUnderline();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      openExportModal('pdf');
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
+      if (isViewMode) return;
       e.preventDefault();
       insertBlockAfter(focusedBlockId, 'graph', 'x^2 - 4x + 3');
     } else if (e.key === 'F1') {
@@ -2953,10 +3710,12 @@
       closeRibbonModal();
       closeNotebooksModal();
       closeConfirmDeleteModal();
+      closeExportModal();
       closeUnsavedModal();
       $collabModal.classList.add('hidden');
       $colorPopover.classList.add('hidden');
       $viewPopover.classList.add('hidden');
+      $exportPopover.classList.add('hidden');
       $shortcutsModal.classList.add('hidden');
     }
   });

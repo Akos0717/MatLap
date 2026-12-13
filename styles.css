@@ -2157,9 +2157,24 @@ html, body {
   background: var(--accent-soft);
 }
 
+.sym-kbd {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  padding: 0 3px;
+  margin-left: 4px;
+  line-height: 1.3;
+  vertical-align: middle;
+}
+
 /* ===== Ribbon Customization Modal ===== */
 .ribbon-dialog {
-  width: 640px;
+  width: 720px;
+  max-width: 94vw;
 }
 
 .ribbon-modal-desc {
@@ -2171,9 +2186,54 @@ html, body {
 
 .ribbon-add-form {
   display: grid;
-  grid-template-columns: 120px 1fr 74px auto;
+  grid-template-columns: 110px 1fr 68px 134px auto;
   gap: 8px;
   margin-bottom: 14px;
+}
+
+.ribbon-shortcut-input {
+  font-family: var(--font-mono);
+  font-size: 12px !important;
+  text-align: center;
+  cursor: pointer;
+}
+
+.ribbon-shortcut-input.recording {
+  border-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent-text) !important;
+}
+
+.ribbon-shortcut-btn {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.12s;
+}
+
+.ribbon-shortcut-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.ribbon-shortcut-btn.has-shortcut {
+  border-style: solid;
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.ribbon-shortcut-btn.recording {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
 }
 
 .ribbon-add-form input {
@@ -2696,15 +2756,244 @@ kbd {
   display: none;
 }
 
+/* ===== View Mode (Read-Only Reader View) ===== */
+.view-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 1px 8px;
+  border-radius: 5px;
+  line-height: 1.4;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.view-mode-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.view-mode-btn.active {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.view-mode-btn.active:hover {
+  background: var(--accent-text);
+  border-color: var(--accent-text);
+  color: #ffffff;
+}
+
+.app-shell.view-mode .symbol-ribbon,
+.app-shell.view-mode .format-bar,
+.app-shell.view-mode .mode-pills,
+.app-shell.view-mode .wb-toggle-btn,
+.app-shell.view-mode .paper-tail,
+.app-shell.view-mode .add-page-wrap,
+.app-shell.view-mode .block-drag-handle,
+.app-shell.view-mode .page-del-btn,
+.app-shell.view-mode .page-rename-btn,
+.app-shell.view-mode .page-tab-add,
+.app-shell.view-mode .page-tab-close,
+.app-shell.view-mode .page-tab-rename,
+.app-shell.view-mode .math-input-wrap,
+.app-shell.view-mode .block-text .text-input,
+.app-shell.view-mode .plot-inline-btn,
+.app-shell.view-mode .graph-toolbar,
+.app-shell.view-mode .img-block-toolbar,
+.app-shell.view-mode .table-toolbar {
+  display: none !important;
+}
+
+.app-shell.view-mode .doc-title-input {
+  pointer-events: none;
+  border-color: transparent !important;
+  background: transparent !important;
+}
+
+.app-shell.view-mode .block-row,
+.app-shell.view-mode .block-row:hover,
+.app-shell.view-mode .block-row.focused,
+.app-shell.view-mode .block-row.block-selected {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.app-shell.view-mode .text-rendered,
+.app-shell.view-mode .math-rendered {
+  cursor: text;
+  user-select: text;
+}
+
+.app-shell.view-mode .block-heading .text-input,
+.app-shell.view-mode .img-caption-input,
+.app-shell.view-mode .block-table input {
+  pointer-events: none;
+  cursor: default;
+  border-color: transparent;
+}
+
+.app-shell.view-mode .img-caption-input:placeholder-shown {
+  display: none;
+}
+
+.app-shell.view-mode .page-title-label {
+  cursor: default;
+  pointer-events: none;
+}
+
+.app-shell.view-mode .paper-sheet {
+  padding-bottom: 32px;
+}
+
+/* ===== Export Dropdown Menu & Settings Modal ===== */
+.export-menu-popover {
+  width: 224px;
+  padding: 8px;
+}
+
+.export-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s;
+}
+
+.export-menu-item:hover {
+  background: var(--bg-hover);
+}
+
+.export-menu-ext {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.export-dialog {
+  width: 540px;
+  max-width: 94vw;
+}
+
+.export-format-tabs {
+  margin-bottom: 16px;
+}
+
+.export-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.export-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.export-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.export-field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.export-select {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.export-select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.export-checks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.export-checks .popover-toggle {
+  padding: 3px 0;
+  font-size: 12.5px;
+}
+
+.export-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.export-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.export-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* ===== Print / Direct Vector PDF Styles ===== */
 @page {
-  size: A4;
-  margin: 16mm;
+  size: A4 portrait;
+  margin: 15mm;
+  background: #ffffff;
 }
 
 @media print {
   :root,
+  html,
   [data-theme="dark"] {
+    color-scheme: light !important;
     --bg-app: #ffffff !important;
     --bg-surface: #ffffff !important;
     --bg-elevated: #f8f9fb !important;
@@ -2715,55 +3004,174 @@ kbd {
     --border-strong: #cbd2dc !important;
     --result-color: #0f766e !important;
     --result-bg: #f0fdfa !important;
+    --ok-color: #15803d !important;
+    --ok-bg: rgba(21, 128, 61, 0.1) !important;
+    --warn-color: #b45309 !important;
+    --warn-bg: rgba(180, 83, 9, 0.12) !important;
+    --err-color: #b91c1c !important;
+    --err-bg: rgba(185, 28, 28, 0.09) !important;
   }
-  html, body {
-    height: auto;
-    overflow: visible;
-    background: #fff !important;
+
+  html,
+  body,
+  .app-shell,
+  .workspace,
+  .editor-viewport,
+  .pages-stack,
+  .pages-container {
+    height: auto !important;
+    width: auto !important;
+    min-height: 0 !important;
+    max-width: 100% !important;
+    display: block !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
     color: #14181f !important;
+    box-shadow: none !important;
+    border: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
-  .topbar, .symbol-ribbon, .format-bar, .statusbar, .paper-tail, .math-input-wrap, .plot-inline-btn, .graph-toolbar, .block-gutter, .page-del-btn, .page-rename-btn, .add-page-wrap, .page-tabs-bar, .block-text .text-input, .img-block-toolbar, .table-toolbar, .whiteboard-view {
+
+  .topbar,
+  .symbol-ribbon,
+  .format-bar,
+  .statusbar,
+  .paper-tail,
+  .math-input-wrap,
+  .plot-inline-btn,
+  .graph-toolbar,
+  .graph-coords,
+  .block-gutter,
+  .page-del-btn,
+  .page-rename-btn,
+  .add-page-wrap,
+  .page-tabs-bar,
+  .block-text .text-input,
+  .img-block-toolbar,
+  .table-toolbar,
+  .whiteboard-view,
+  .modal-backdrop,
+  .toast,
+  .settings-popover {
     display: none !important;
   }
+
   .pages-stack {
     zoom: 1 !important;
   }
-  .editor-viewport {
-    padding: 0;
-    overflow: visible;
-  }
-  .pages-stack, .pages-container {
-    gap: 0;
-    max-width: 100%;
-  }
+
   .paper-sheet {
-    box-shadow: none;
-    border: none;
-    max-width: 100%;
-    min-height: 0;
-    padding: 0 0 12px;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    max-width: 100% !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 0 12px !important;
     page-break-after: always;
+    break-after: page;
   }
+
   .paper-sheet:last-child {
     page-break-after: auto;
+    break-after: auto;
   }
+
   .paper-header-print {
     display: block;
     margin-bottom: 18px;
     border-bottom: 2px solid #222;
     padding-bottom: 8px;
   }
+
   .paper-header-print h1 {
     margin: 0;
     font-size: 22px;
   }
+
   .print-meta {
     font-size: 12px;
     color: #555;
     margin-top: 4px;
   }
-  .block-row.focused {
+
+  .block-row.focused,
+  .block-row.block-selected {
     background: transparent !important;
     border-color: transparent !important;
+  }
+
+  /* Export option toggles */
+  body.pdf-hide-header .paper-header-print {
+    display: none !important;
+  }
+
+  body.pdf-hide-results .math-result {
+    display: none !important;
+  }
+
+  body.pdf-hide-step-check .step-badge {
+    display: none !important;
+  }
+
+  body.pdf-hide-page-headers .page-header {
+    display: none !important;
+  }
+
+  body.pdf-no-page-break .paper-sheet {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
+  /* Optional Dark PDF Theme (full-bleed, no mismatched margins) */
+  html.pdf-dark-mode,
+  html.pdf-dark-mode[data-theme="dark"] {
+    color-scheme: dark !important;
+    --bg-app: #1b2029 !important;
+    --bg-surface: #1b2029 !important;
+    --bg-elevated: #222834 !important;
+    --text-primary: #edf1f7 !important;
+    --text-secondary: #a4b0c4 !important;
+    --text-muted: #6e7b91 !important;
+    --border-subtle: #2a3140 !important;
+    --border-strong: #3b4457 !important;
+    --result-color: #2dd4bf !important;
+    --result-bg: rgba(45, 212, 191, 0.12) !important;
+    --ok-color: #4ade80 !important;
+    --ok-bg: rgba(74, 222, 128, 0.12) !important;
+    --warn-color: #fbbf24 !important;
+    --warn-bg: rgba(251, 191, 36, 0.14) !important;
+    --err-color: #f87171 !important;
+    --err-bg: rgba(248, 113, 113, 0.12) !important;
+  }
+
+  html.pdf-dark-mode,
+  html.pdf-dark-mode body,
+  html.pdf-dark-mode .app-shell,
+  html.pdf-dark-mode .workspace,
+  html.pdf-dark-mode .editor-viewport,
+  html.pdf-dark-mode .pages-stack,
+  html.pdf-dark-mode .pages-container,
+  html.pdf-dark-mode .paper-sheet {
+    background: #1b2029 !important;
+    color: #edf1f7 !important;
+  }
+
+  html.pdf-dark-mode .paper-header-print {
+    border-bottom-color: #3b4457 !important;
+  }
+
+  html.pdf-dark-mode .print-meta {
+    color: #a4b0c4 !important;
+  }
+
+  /* Adapt graph canvas colors to chosen PDF theme without changing screen UI */
+  html[data-theme="dark"]:not(.pdf-dark-mode) .graph-canvas,
+  html[data-theme="light"].pdf-dark-mode .graph-canvas {
+    filter: invert(0.92) hue-rotate(180deg);
   }
 }

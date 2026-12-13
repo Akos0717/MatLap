@@ -714,7 +714,11 @@ public:
     }
 };
 
-static void HandleNativeExportPdf(const std::wstring& defaultName) {
+static void HandleNativeExportPdf(const std::wstring& payload) {
+    size_t nl = payload.find(L'\n');
+    std::wstring defaultName = (nl != std::wstring::npos) ? payload.substr(0, nl) : payload;
+    std::wstring customParams = (nl != std::wstring::npos) ? payload.substr(nl + 1) : L"";
+
     wchar_t fileBuf[MAX_PATH * 2] = {};
     wcsncpy(fileBuf, defaultName.c_str(), MAX_PATH * 2 - 1);
 
@@ -734,16 +738,59 @@ static void HandleNativeExportPdf(const std::wstring& defaultName) {
     }
 
     if (g_webview) {
-        const wchar_t* params =
-            L"{\"landscape\":false,\"displayHeaderFooter\":false,\"printBackground\":true,"
-            L"\"preferCSSPageSize\":true,\"marginTop\":0.6,\"marginBottom\":0.6,"
-            L"\"marginLeft\":0.6,\"marginRight\":0.6}";
+        std::wstring params = customParams.empty()
+            ? L"{\"landscape\":false,\"displayHeaderFooter\":false,\"printBackground\":true,"
+              L"\"preferCSSPageSize\":false,\"paperWidth\":8.27,\"paperHeight\":11.69,"
+              L"\"marginTop\":0.59,\"marginBottom\":0.59,\"marginLeft\":0.59,\"marginRight\":0.59}"
+            : customParams;
         auto* handler = new PdfExportCompletedHandler(fileBuf);
-        HRESULT hr = g_webview->CallDevToolsProtocolMethod(L"Page.printToPDF", params, handler);
+        HRESULT hr = g_webview->CallDevToolsProtocolMethod(L"Page.printToPDF", params.c_str(), handler);
         handler->Release();
         if (FAILED(hr)) {
             g_webview->PostWebMessageAsString(L"PDF_DONE:ERR:A PDF export\u00E1l\u00E1s sikertelen volt.");
         }
+    }
+}
+
+static void HandleNativeExportFile(const std::wstring& ext, const std::wstring& defaultName, const std::wstring& content) {
+    wchar_t fileBuf[MAX_PATH * 2] = {};
+    wcsncpy(fileBuf, defaultName.c_str(), MAX_PATH * 2 - 1);
+
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g_hwnd;
+    if (ext == L"md") {
+        ofn.lpstrFilter = L"Markdown Dokumentum (*.md)\0*.md\0Minden f\u00E1jl (*.*)\0*.*\0";
+        ofn.lpstrDefExt = L"md";
+        ofn.lpstrTitle = L"Export\u00E1l\u00E1s Markdown f\u00E1jlba";
+    } else if (ext == L"tex") {
+        ofn.lpstrFilter = L"LaTeX Dokumentum (*.tex)\0*.tex\0Minden f\u00E1jl (*.*)\0*.*\0";
+        ofn.lpstrDefExt = L"tex";
+        ofn.lpstrTitle = L"Export\u00E1l\u00E1s LaTeX f\u00E1jlba";
+    } else {
+        ofn.lpstrFilter = L"Sz\u00F6veges f\u00E1jl (*.txt)\0*.txt\0Minden f\u00E1jl (*.*)\0*.*\0";
+        ofn.lpstrDefExt = L"txt";
+        ofn.lpstrTitle = L"Export\u00E1l\u00E1s f\u00E1jlba";
+    }
+    ofn.lpstrFile = fileBuf;
+    ofn.nMaxFile = MAX_PATH * 2;
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    if (!GetSaveFileNameW(&ofn)) {
+        if (g_webview) g_webview->PostWebMessageAsString(L"EXPORT_FILE_DONE:CANCEL");
+        return;
+    }
+
+    if (WriteUtf8File(fileBuf, content)) {
+        if (g_webview) {
+            std::wstring fullPath(fileBuf);
+            size_t slash = fullPath.find_last_of(L"\\/");
+            std::wstring fname = (slash != std::wstring::npos) ? fullPath.substr(slash + 1) : fullPath;
+            std::wstring resp = L"EXPORT_FILE_DONE:OK:" + fname;
+            g_webview->PostWebMessageAsString(resp.c_str());
+        }
+    } else if (g_webview) {
+        g_webview->PostWebMessageAsString(L"EXPORT_FILE_DONE:ERR:Nem siker\u00FClt a f\u00E1jl ment\u00E9se.");
     }
 }
 
@@ -901,6 +948,13 @@ public:
                 }
             } else if (msg.rfind(L"EXPORT_PDF:", 0) == 0) {
                 HandleNativeExportPdf(msg.substr(11));
+            } else if (msg.rfind(L"EXPORT_FILE:", 0) == 0) {
+                std::wstring payload = msg.substr(12);
+                size_t nl1 = payload.find(L'\n');
+                size_t nl2 = (nl1 != std::wstring::npos) ? payload.find(L'\n', nl1 + 1) : std::wstring::npos;
+                if (nl1 != std::wstring::npos && nl2 != std::wstring::npos) {
+                    HandleNativeExportFile(payload.substr(0, nl1), payload.substr(nl1 + 1, nl2 - nl1 - 1), payload.substr(nl2 + 1));
+                }
             } else if (msg == L"CHECK_UPDATE") {
                 HandleCheckUpdateAsync();
             } else if (msg == L"DO_UPDATE") {

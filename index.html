@@ -39,8 +39,24 @@
             <button class="file-btn" id="btn-import" title="Fájl megnyitása (Ctrl+O)">Megnyitás</button>
             <button class="file-btn file-btn-primary" id="btn-save" title="Mentés (Ctrl+S)">Mentés</button>
             <button class="file-btn" id="btn-save-as" title="Mentés másként... (Ctrl+Shift+S)">Másként…</button>
-            <button class="file-btn" id="btn-pdf" title="Exportálás PDF-be / Nyomtatás (Ctrl+P)">PDF</button>
-            <button class="file-btn" id="btn-export-latex" title="LaTeX kód másolása vágólapra">LaTeX</button>
+            <div class="popover-anchor">
+              <button class="file-btn" id="btn-export-menu" title="Dokumentum exportálása (PDF, Markdown, LaTeX)">Exportálás ▾</button>
+              <div class="settings-popover export-menu-popover hidden" id="export-popover" role="menu">
+                <div class="popover-section-title">Exportálás formátum</div>
+                <button class="export-menu-item" id="btn-pdf" role="menuitem">
+                  <span class="export-menu-label">📄 PDF dokumentum</span>
+                  <span class="export-menu-ext">.pdf</span>
+                </button>
+                <button class="export-menu-item" id="btn-export-md" role="menuitem">
+                  <span class="export-menu-label">📝 Markdown</span>
+                  <span class="export-menu-ext">.md</span>
+                </button>
+                <button class="export-menu-item" id="btn-export-latex" role="menuitem">
+                  <span class="export-menu-label">∑ LaTeX</span>
+                  <span class="export-menu-ext">.tex</span>
+                </button>
+              </div>
+            </div>
             <button class="file-btn hidden" id="btn-collab" title="Valós idejű közös szerkesztés (Szerver)">👥 Közös</button>
           </div>
           <div class="collab-peers-bar hidden" id="collab-peers-bar" title="Aktív közös szerkesztők"></div>
@@ -74,6 +90,10 @@
               <label class="popover-toggle">
                 <input type="checkbox" id="toggle-format-bar" checked>
                 <span>Formázás sáv megjelenítése</span>
+              </label>
+              <label class="popover-toggle">
+                <input type="checkbox" id="toggle-view-mode">
+                <span>Megtekintés mód (csak olvasható)</span>
               </label>
 
               <div class="popover-divider"></div>
@@ -296,6 +316,7 @@
             <button class="zoom-val" id="btn-zoom-reset" title="Visszaállítás 100%-ra (Ctrl+0)">100%</button>
             <button class="zoom-btn" id="btn-zoom-in" title="Nagyítás (Ctrl++)">+</button>
           </div>
+          <button class="view-mode-btn" id="btn-toggle-view-mode" title="Megtekintés mód — csak olvasható nézet (Ctrl+E)">👁 Megtekintés</button>
           <span class="status-sep">·</span>
           <span><code>Ctrl+S</code> mentés</span>
           <span><code>Ctrl+K</code> parancsok</span>
@@ -453,12 +474,13 @@
         <h2>Gyorsbevitel sáv testreszabása</h2>
         <button class="icon-btn" id="btn-close-ribbon">✕</button>
       </div>
-      <p class="ribbon-modal-desc">Adj hozzá saját gyakori képleteket, szimbólumokat vagy sablonokat! A <strong>Kurzor</strong> mezővel beállíthatod, mennyivel lépjen vissza a kurzor beszúrás után (pl. <code>-1</code> zárójelen belülre).</p>
+      <p class="ribbon-modal-desc">Adj hozzá saját gyakori képleteket, szimbólumokat vagy sablonokat! A <strong>Kurzor</strong> mezővel beállíthatod, mennyivel lépjen vissza a kurzor beszúrás után (pl. <code>-1</code> zárójelen belülre), a <strong>Gyorsgomb</strong> mezővel pedig billentyűkombinációt rendelhetsz hozzá (pl. <code>Alt+1</code>, <code>Ctrl+Shift+S</code>, <code>F2</code>).</p>
 
       <form class="ribbon-add-form" id="ribbon-add-form">
-        <input type="text" id="ribbon-new-label" placeholder="Gomb felirata (pl. Δ, lim, M3)" required>
+        <input type="text" id="ribbon-new-label" placeholder="Felirat (pl. Δ)" required>
         <input type="text" id="ribbon-new-insert" placeholder="Beszúrandó szöveg (pl. b^2 - 4*a*c)" required>
         <input type="number" id="ribbon-new-cursor" placeholder="Kurzor" value="0" title="Kurzor eltolás (pl. -1 a zárójel belsejébe)">
+        <input type="text" id="ribbon-new-shortcut" class="ribbon-shortcut-input" placeholder="Gyorsgomb…" readonly title="Kattints ide és nyomj le egy billentyűkombinációt (pl. Alt+1). Backspace: törlés">
         <button type="submit" class="file-btn file-btn-primary">+ Hozzáadás</button>
       </form>
 
@@ -467,6 +489,174 @@
       <div class="ribbon-modal-footer">
         <button class="file-btn" id="btn-reset-ribbon">Alapértelmezettek visszaállítása</button>
         <button class="file-btn file-btn-primary" id="btn-done-ribbon">Kész</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export Settings Modal (PDF / Markdown / LaTeX) -->
+  <div class="modal-backdrop hidden" id="export-modal">
+    <div class="help-dialog export-dialog" role="dialog" aria-label="Exportálás beállításai">
+      <div class="help-header">
+        <h2>Exportálás</h2>
+        <button class="icon-btn" id="btn-close-export">✕</button>
+      </div>
+
+      <div class="segmented-control export-format-tabs" id="export-format-tabs">
+        <button class="seg-btn active" data-format="pdf">PDF (.pdf)</button>
+        <button class="seg-btn" data-format="md">Markdown (.md)</button>
+        <button class="seg-btn" data-format="latex">LaTeX (.tex)</button>
+      </div>
+
+      <!-- PDF Options Panel -->
+      <div class="export-panel" id="export-panel-pdf">
+        <div class="export-grid">
+          <div class="export-field">
+            <label for="exp-pdf-size">Papírméret</label>
+            <select id="exp-pdf-size" class="export-select">
+              <option value="A4">A4 (210 × 297 mm)</option>
+              <option value="A5">A5 (148 × 210 mm)</option>
+              <option value="Letter">Letter (216 × 279 mm)</option>
+              <option value="Legal">Legal (216 × 356 mm)</option>
+            </select>
+          </div>
+          <div class="export-field">
+            <label for="exp-pdf-orientation">Tájolás</label>
+            <select id="exp-pdf-orientation" class="export-select">
+              <option value="portrait">Álló (Portrait)</option>
+              <option value="landscape">Fekvő (Landscape)</option>
+            </select>
+          </div>
+          <div class="export-field">
+            <label for="exp-pdf-margin">Margó</label>
+            <select id="exp-pdf-margin" class="export-select">
+              <option value="none">Nincs (0 mm)</option>
+              <option value="narrow">Keskeny (8 mm)</option>
+              <option value="normal" selected>Normál (15 mm)</option>
+              <option value="wide">Széles (25 mm)</option>
+            </select>
+          </div>
+          <div class="export-field">
+            <label for="exp-pdf-scale">Nagyítás / Méretarány</label>
+            <select id="exp-pdf-scale" class="export-select">
+              <option value="0.75">75%</option>
+              <option value="0.85">85%</option>
+              <option value="1" selected>100% (Alap)</option>
+              <option value="1.1">110%</option>
+              <option value="1.25">125%</option>
+            </select>
+          </div>
+          <div class="export-field" style="grid-column: 1 / -1;">
+            <label for="exp-pdf-theme">PDF téma</label>
+            <select id="exp-pdf-theme" class="export-select">
+              <option value="light" selected>Világos (nyomtatásbarát, fehér háttér)</option>
+              <option value="dark">Sötét (képernyőhöz hasonló)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="export-checks">
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-pdf-header" checked>
+            <span>Cím és dátum fejlécben</span>
+          </label>
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-pdf-page-numbers" checked>
+            <span>Oldalszámok láblécben</span>
+          </label>
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-pdf-results" checked>
+            <span>Kiszámolt eredmények</span>
+          </label>
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-pdf-step-check">
+            <span>Lépés-ellenőrző (✓ / ⚠)</span>
+          </label>
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-pdf-page-headers" checked>
+            <span>Lapcímek megjelenítése</span>
+          </label>
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-pdf-page-breaks" checked>
+            <span>Oldaltörés lapok között</span>
+          </label>
+          <label class="popover-toggle" style="grid-column: 1 / -1;">
+            <input type="checkbox" id="exp-pdf-current-only">
+            <span>Csak az aktuális lap exportálása</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Markdown Options Panel -->
+      <div class="export-panel hidden" id="export-panel-md">
+        <div class="export-grid">
+          <div class="export-field">
+            <label for="exp-md-math-style">Képletek formátuma</label>
+            <select id="exp-md-math-style" class="export-select">
+              <option value="latex" selected>LaTeX ($...$ és $$...$$)</option>
+              <option value="raw">Nyers MatLap kódblokk</option>
+            </select>
+          </div>
+          <div class="export-field">
+            <label for="exp-md-graphs">Grafikonok exportálása</label>
+            <select id="exp-md-graphs" class="export-select">
+              <option value="expr" selected>Függvény képletként</option>
+              <option value="image">Beágyazott PNG képként</option>
+              <option value="none">Kihagyás</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="export-checks">
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-md-title" checked>
+            <span>Dokumentum címe (# H1) és dátum</span>
+          </label>
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-md-results" checked>
+            <span>Kiszámolt eredmények</span>
+          </label>
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-md-page-sep" checked>
+            <span>Lapcímek és elválasztók (---)</span>
+          </label>
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-md-current-only">
+            <span>Csak az aktuális lap</span>
+          </label>
+        </div>
+
+        <p class="export-hint">A generált <code>.md</code> fájl kompatibilis az Obsidian, GitHub, VS Code, Notion és Typora alkalmazásokkal (táblázatokkal, képekkel és LaTeX képletekkel).</p>
+      </div>
+
+      <!-- LaTeX Options Panel -->
+      <div class="export-panel hidden" id="export-panel-latex">
+        <div class="export-checks">
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-tex-standalone" checked>
+            <span>Teljes fordítható dokumentum (\documentclass)</span>
+          </label>
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-tex-results" checked>
+            <span>Kiszámolt eredmények</span>
+          </label>
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-tex-page-breaks" checked>
+            <span>Oldaltörés lapok között (\newpage)</span>
+          </label>
+          <label class="popover-toggle">
+            <input type="checkbox" id="exp-tex-current-only">
+            <span>Csak az aktuális lap</span>
+          </label>
+        </div>
+        <p class="export-hint">Mentheted közvetlenül <code>.tex</code> fájlba (Overleaf / TeX Live kompatibilis), vagy egy kattintással a vágólapra másolhatod.</p>
+      </div>
+
+      <div class="export-modal-footer">
+        <button class="file-btn" id="btn-export-cancel">Mégse</button>
+        <div class="export-footer-right">
+          <button class="file-btn hidden" id="btn-export-copy">📋 Másolás vágólapra</button>
+          <button class="file-btn file-btn-primary" id="btn-export-confirm">Exportálás PDF-be</button>
+        </div>
       </div>
     </div>
   </div>
@@ -492,6 +682,7 @@
             <div><dt><kbd>Ctrl</kbd>+<kbd>G</kbd></dt><dd>Grafikon beszúrása</dd></div>
             <div><dt><kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>Parancspaletta &amp; sablonok</dd></div>
             <div><dt><kbd>Ctrl</kbd>+<kbd>P</kbd></dt><dd>Nyomtatás / PDF export</dd></div>
+            <div><dt><kbd>Ctrl</kbd>+<kbd>E</kbd></dt><dd>Megtekintés mód (csak olvasható)</dd></div>
           </dl>
         </div>
         <div class="help-col">

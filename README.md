@@ -11,15 +11,30 @@
 - **Saját `.matlap` fájltípus & Füzetek:** Windows fájltársítás dupla kattintáshoz, mappás füzetkezelő (`Dokumentumok\MatLap`), közvetlen vektoros **PDF export** és **LaTeX** másolás.
 - **Szerver változat (`server/`):** Node.js + WebSocket szerver Dockerrel, valós idejű többfelhasználós közös szerkesztéssel, élő kurzorokkal és jelszavas fiókokkal.
 
-## Telepítés PC-re (ajánlott)
-1. Kattints duplán az **`Install-MatLap.bat`** fájlra!
-   - Telepíti a programot a `%LOCALAPPDATA%\MatLap\App` mappába (rendszergazdai jog nélkül),
+## Telepítés
+
+### Windows (`.exe` telepítő)
+1. Töltsd le és indítsd el a **`MatLap-Setup-1.0.0.exe`** telepítőt a [Releases](https://github.com/Akos0717/MatLap/releases) oldalról!
+   - Rendszergazdai jog nélkül telepít a `%LOCALAPPDATA%\MatLap\App` mappába,
    - létrehozza az **Asztal** és **Start Menü** parancsikonokat,
    - beállítja a **`.matlap`** fájltársítást,
-   - bekerül a Windows **Telepített alkalmazások** közé (eltávolítóval).
+   - bekerül a Windows **Telepített alkalmazások** közé (saját eltávolítóval).
 2. Vagy futtathatod telepítés nélkül, közvetlenül a **`MatLap.exe`** fájllal is!
 
-## Automatikus frissítés
+### Linux (Ubuntu, Fedora, Arch stb.)
+```bash
+curl -fsSL https://raw.githubusercontent.com/Akos0717/MatLap/main/installer/install-linux.sh | bash
+```
+- Létrehozza a `matlap` parancsot, az Alkalmazások menü ikont és a `.matlap` fájltársítást.
+- Frissítés bármikor: `matlap --update`
+
+### macOS
+```bash
+curl -fsSL https://raw.githubusercontent.com/Akos0717/MatLap/main/installer/install-macos.sh | bash
+```
+- Létrehozza a `~/Applications/MatLap.app` alkalmazást `.matlap` fájltársítással.
+
+## Automatikus frissítés (Windows)
 - A MatLap indításkor automatikusan (és bármikor a **`⚙ Nézet → ↻ Frissítés keresése`** gombbal) ellenőrzi a legújabb verziót a GitHub repóból (`version.json`).
 - Új verzió esetén egyetlen kattintással letölti, frissíti és újraindítja magát!
 

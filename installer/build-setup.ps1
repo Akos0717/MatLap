@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $rootDir = Split-Path -Parent $scriptDir
 $resObj = Join-Path $scriptDir "setup_res.o"
-$outExe = Join-Path $rootDir "MatLap-Setup-1.0.0.exe"
+$outExe = Join-Path $rootDir "MatLap-Setup-1.1.0.exe"
 
 & windres (Join-Path $scriptDir "setup.rc") -O coff -o $resObj
 if ($LASTEXITCODE -ne 0) { throw "windres failed" }

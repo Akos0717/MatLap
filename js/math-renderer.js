@@ -89,6 +89,20 @@ window.MatLapRenderer = (function () {
         return `${renderNodeHtml(node.left, 0)}<span class="m-op">${sym}</span>${renderNodeHtml(node.right, 0)}`;
       }
 
+      case 'rel_chain': {
+        let html = renderNodeHtml(node.parts[0], 0);
+        for (let i = 0; i < node.ops.length; i++) {
+          const sym = OP_DISPLAY[node.ops[i]] || esc(node.ops[i]);
+          html += `<span class="m-op">${sym}</span>${renderNodeHtml(node.parts[i + 1], 0)}`;
+        }
+        return html;
+      }
+
+      case 'stmt_list': {
+        const sepHtml = `<span class="m-op">${esc(node.sep)}</span><span style="display:inline-block;width:0.45em"></span>`;
+        return node.items.map(item => renderNodeHtml(item, 0)).join(sepHtml);
+      }
+
       case 'bin': {
         // Stacked fraction
         if (node.op === '/') {
@@ -207,6 +221,16 @@ window.MatLapRenderer = (function () {
         const map = { '<=': '\\le', '>=': '\\ge', '!=': '\\ne' };
         return `${nodeToLatex(node.left)} ${map[node.op] || node.op} ${nodeToLatex(node.right)}`;
       }
+      case 'rel_chain': {
+        const map = { '<=': '\\le', '>=': '\\ge', '!=': '\\ne' };
+        let out = nodeToLatex(node.parts[0]);
+        for (let i = 0; i < node.ops.length; i++) {
+          out += ` ${map[node.ops[i]] || node.ops[i]} ${nodeToLatex(node.parts[i + 1])}`;
+        }
+        return out;
+      }
+      case 'stmt_list':
+        return node.items.map(nodeToLatex).join(`${node.sep} \\quad `);
       case 'bin': {
         if (node.op === '/') return `\\frac{${nodeToLatex(stripOuterGroup(node.left))}}{${nodeToLatex(stripOuterGroup(node.right))}}`;
         if (node.op === '^') return `${nodeToLatex(node.left)}^{${nodeToLatex(stripOuterGroup(node.right))}}`;

@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "releasedAt": "2026-12-13",
-  "notes": "Első kiadás: natív Windows alkalmazás, 2D matek szerkesztő, mátrixok, Miro rajztábla, füzetek, PDF export és automatikus frissítő."
+  "notes": "Több egyenlőség egy sorban (láncolt egyenlőségek, egyenletláncok, pontosvesszővel/vesszővel elválasztott kifejezések), Export menü (PDF/Markdown/LaTeX), Megtekintés mód, gyorsgombok és többsoros formázás."
 }

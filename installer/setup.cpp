@@ -40,7 +40,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         L"%LOCALAPPDATA%\\MatLap\\App\n\n"
         L"Létrehozza az Asztal és Start Menü parancsikonokat, beállítja a .matlap fájltársítást és az automatikus frissítőt.\n\n"
         L"Elindítod a telepítést?",
-        L"MatLap Telepítő (v1.0.0)",
+        L"MatLap Telepítő (v1.1.0)",
         MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON1);
 
     if (ans != IDYES) return 0;

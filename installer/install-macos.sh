@@ -36,8 +36,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
   <key>CFBundleName</key><string>MatLap</string>
   <key>CFBundleDisplayName</key><string>MatLap</string>
   <key>CFBundleIdentifier</key><string>hu.matlap.desktop</string>
-  <key>CFBundleVersion</key><string>1.0.0</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
+  <key>CFBundleVersion</key><string>1.1.0</string>
+  <key>CFBundleShortVersionString</key><string>1.1.0</string>
   <key>CFBundleExecutable</key><string>MatLap</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleDocumentTypes</key>

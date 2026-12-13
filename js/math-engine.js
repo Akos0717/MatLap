@@ -396,15 +396,42 @@ window.MatLapEngine = (function () {
     function peek() { return tokens[pos]; }
     function consume() { return tokens[pos++]; }
 
+    function parseStatementList() {
+      const first = parseRelation();
+      const t = peek();
+      if (!t) return first;
+      const isSemi = t.type === ';';
+      const isCommaAfterRel = t.type === ',' && (first.type === 'rel' || first.type === 'rel_chain');
+      if (isSemi || isCommaAfterRel) {
+        const sep = t.type;
+        const items = [first];
+        while (peek() && peek().type === sep) {
+          consume();
+          if (!peek()) break;
+          items.push(parseRelation());
+        }
+        if (items.length === 1) return items[0];
+        return { type: 'stmt_list', sep, items };
+      }
+      return first;
+    }
+
     function parseRelation() {
-      const left = parseAddSub();
+      const first = parseAddSub();
       const t = peek();
       if (t && t.type === 'op' && ['=', '<', '>', '<=', '>=', '!='].includes(t.value)) {
-        consume();
-        const right = parseAddSub();
-        return { type: 'rel', op: t.value, left, right };
+        const ops = [];
+        const parts = [first];
+        while (peek() && peek().type === 'op' && ['=', '<', '>', '<=', '>=', '!='].includes(peek().value)) {
+          ops.push(consume().value);
+          parts.push(parseAddSub());
+        }
+        if (ops.length === 1) {
+          return { type: 'rel', op: ops[0], left: parts[0], right: parts[1] };
+        }
+        return { type: 'rel_chain', ops, parts };
       }
-      return left;
+      return first;
     }
 
     function parseAddSub() {
@@ -550,7 +577,7 @@ window.MatLapEngine = (function () {
     }
 
     if (tokens.length === 0) return null;
-    const ast = parseRelation();
+    const ast = parseStatementList();
     if (pos < tokens.length) {
       throw new Error(`Váratlan elem: "${tokens[pos].value}"`);
     }
@@ -581,6 +608,12 @@ window.MatLapEngine = (function () {
       case 'rel':
         collectFreeVars(node.left, scopeVars, out);
         collectFreeVars(node.right, scopeVars, out);
+        break;
+      case 'rel_chain':
+        node.parts.forEach(p => collectFreeVars(p, scopeVars, out));
+        break;
+      case 'stmt_list':
+        node.items.forEach(item => collectFreeVars(item, scopeVars, out));
         break;
       case 'call':
         if (node.name === 'diff' && node.args.length >= 1) {
@@ -932,6 +965,15 @@ window.MatLapEngine = (function () {
         return `${node.name}(${node.args.map(a => astToString(a, 0)).join(', ')})`;
       case 'rel':
         return `${astToString(node.left, 0)} ${node.op} ${astToString(node.right, 0)}`;
+      case 'rel_chain': {
+        let out = astToString(node.parts[0], 0);
+        for (let i = 0; i < node.ops.length; i++) {
+          out += ` ${node.ops[i]} ${astToString(node.parts[i + 1], 0)}`;
+        }
+        return out;
+      }
+      case 'stmt_list':
+        return node.items.map(item => astToString(item, 0)).join(node.sep === ';' ? '; ' : ', ');
       default: return '';
     }
   }
@@ -1120,6 +1162,132 @@ window.MatLapEngine = (function () {
     return String(n).split('').map(c => subs[parseInt(c, 10)] || c).join('');
   }
 
+  function areExpressionsEquivalent(astA, astB, freeVars, scope) {
+    if (freeVars.length === 0) {
+      try {
+        const v1 = evaluateAST(astA, scope);
+        const v2 = evaluateAST(astB, scope);
+        if (isMatrix(v1) && isMatrix(v2)) return matEqual(v1, v2);
+        if (typeof v1 === 'number' && typeof v2 === 'number' && Number.isFinite(v1) && Number.isFinite(v2)) {
+          return Math.abs(v1 - v2) < 1e-7 * Math.max(1, Math.abs(v1), Math.abs(v2));
+        }
+        return false;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    if (freeVars.length === 1) {
+      const v = freeVars[0];
+      const pts = [-3.4, -1.7, -0.3, 0.6, 1.8, 3.2, 4.9];
+      let valid = 0;
+      for (const x of pts) {
+        try {
+          const s = { vars: Object.assign({}, scope.vars, { [v]: x }), funcs: scope.funcs };
+          const v1 = evaluateAST(astA, s);
+          const v2 = evaluateAST(astB, s);
+          if (isMatrix(v1) && isMatrix(v2)) {
+            if (!matEqual(v1, v2)) return false;
+            valid++;
+            continue;
+          }
+          if (!Number.isFinite(v1) || !Number.isFinite(v2)) continue;
+          const tol = 1e-5 * Math.max(1, Math.abs(v1), Math.abs(v2));
+          if (Math.abs(v1 - v2) > tol) return false;
+          valid++;
+        } catch (_) {}
+      }
+      return valid >= 3;
+    }
+
+    // Multiple free variables: test deterministic sample tuples
+    let valid = 0;
+    for (let t = 0; t < 7; t++) {
+      const extra = {};
+      for (let j = 0; j < freeVars.length; j++) {
+        // Deterministic non-zero values spread across [-3.8, 3.8]
+        const rawVal = Math.sin((t + 1) * 1.73 + (j + 1) * 2.41) * 3.5 + 0.37 * ((t + j) % 2 === 0 ? 1 : -1);
+        extra[freeVars[j]] = Math.abs(rawVal) < 0.15 ? 0.85 : rawVal;
+      }
+      try {
+        const s = { vars: Object.assign({}, scope.vars, extra), funcs: scope.funcs };
+        const v1 = evaluateAST(astA, s);
+        const v2 = evaluateAST(astB, s);
+        if (isMatrix(v1) && isMatrix(v2)) {
+          if (!matEqual(v1, v2)) return false;
+          valid++;
+          continue;
+        }
+        if (!Number.isFinite(v1) || !Number.isFinite(v2)) continue;
+        const tol = 1e-5 * Math.max(1, Math.abs(v1), Math.abs(v2));
+        if (Math.abs(v1 - v2) > tol) return false;
+        valid++;
+      } catch (_) {}
+    }
+    return valid >= 4;
+  }
+
+  function solveEquationChain(parts, varName, scope) {
+    const pairResults = [];
+    for (let i = 0; i < parts.length - 1; i++) {
+      pairResults.push(solveEquation(parts[i], parts[i + 1], varName, scope));
+    }
+
+    if (pairResults.every(r => r.kind === 'identity')) {
+      return { kind: 'identity', display: 'Azonosság (minden valós szám)', roots: null };
+    }
+    if (pairResults.some(r => r.kind === 'none' || r.kind === 'complex')) {
+      return { kind: 'none', display: 'Nincs megoldás (∅)', roots: [] };
+    }
+
+    // Intersect candidate roots from the non-identity pair with the fewest roots
+    const rootPairs = pairResults.filter(r => r.kind === 'roots' && Array.isArray(r.roots));
+    if (rootPairs.length === 0) {
+      return { kind: 'none', display: 'Nincs megoldás (∅)', roots: [] };
+    }
+    rootPairs.sort((a, b) => a.roots.length - b.roots.length);
+    const candidates = rootPairs[0].roots;
+
+    const common = [];
+    for (const r of candidates) {
+      const s = { vars: Object.assign({}, scope.vars, { [varName]: r }), funcs: scope.funcs };
+      let ok = true;
+      let prevVal = null;
+      for (let i = 0; i < parts.length; i++) {
+        let val;
+        try {
+          val = evaluateAST(parts[i], s);
+        } catch (_) {
+          ok = false;
+          break;
+        }
+        if (!Number.isFinite(val)) {
+          ok = false;
+          break;
+        }
+        if (prevVal !== null) {
+          const tol = 1e-4 * Math.max(1, Math.abs(prevVal), Math.abs(val));
+          if (Math.abs(val - prevVal) > tol) {
+            ok = false;
+            break;
+          }
+        }
+        prevVal = val;
+      }
+      if (ok) addUniqueRoot(common, r);
+    }
+
+    common.sort((u, v) => u - v);
+    if (common.length === 0) {
+      return { kind: 'none', roots: [], display: 'Nincs megoldás (∅)' };
+    }
+    if (common.length === 1) {
+      return { kind: 'roots', roots: common, display: `${varName} = ${formatResultNumber(common[0])}` };
+    }
+    const list = common.slice(0, 4).map((r, idx) => `${varName}${toSub(idx + 1)} = ${formatPlainNumber(r)}`).join(',  ');
+    return { kind: 'roots', roots: common, display: list + (common.length > 4 ? ' …' : '') };
+  }
+
   // ===== Step-by-Step Algebraic Equivalence Checker =====
   function checkStepEquivalence(prevEval, currEval, scope) {
     if (!prevEval || !currEval || !prevEval.ast || !currEval.ast) return null;
@@ -1128,6 +1296,10 @@ window.MatLapEngine = (function () {
     // Case 1: Both are equations in the same variable
     if (prevEval.kind === 'equation' && currEval.kind === 'equation' && prevEval.freeVar === currEval.freeVar) {
       const v = prevEval.freeVar;
+      // Both are identities
+      if (prevEval.roots === null && currEval.roots === null) {
+        return { status: 'ok', message: 'Helyes lépés' };
+      }
       // Compare solved root sets if both solved cleanly
       if (Array.isArray(prevEval.roots) && Array.isArray(currEval.roots)) {
         if (prevEval.roots.length === currEval.roots.length && prevEval.roots.length > 0) {
@@ -1143,22 +1315,24 @@ window.MatLapEngine = (function () {
         return { status: 'warn', message: 'Ellenőrizd a lépést!' };
       }
       // Fallback: check if (L1-R1)/(L2-R2) is constant across test points
-      const pts = [-3.1, -1.3, 0.7, 2.4, 5.2];
-      let ratio = null;
-      let valid = 0;
-      for (const x of pts) {
-        try {
-          const s = { vars: Object.assign({}, scope.vars, { [v]: x }), funcs: scope.funcs };
-          const d1 = evaluateAST(prevEval.ast.left, s) - evaluateAST(prevEval.ast.right, s);
-          const d2 = evaluateAST(currEval.ast.left, s) - evaluateAST(currEval.ast.right, s);
-          if (!Number.isFinite(d1) || !Number.isFinite(d2) || Math.abs(d2) < 1e-9) continue;
-          const r = d1 / d2;
-          if (ratio === null) ratio = r;
-          else if (Math.abs(r - ratio) > 1e-5) return { status: 'warn', message: 'Ellenőrizd a lépést!' };
-          valid++;
-        } catch (_) {}
+      if (prevEval.ast.type === 'rel' && currEval.ast.type === 'rel') {
+        const pts = [-3.1, -1.3, 0.7, 2.4, 5.2];
+        let ratio = null;
+        let valid = 0;
+        for (const x of pts) {
+          try {
+            const s = { vars: Object.assign({}, scope.vars, { [v]: x }), funcs: scope.funcs };
+            const d1 = evaluateAST(prevEval.ast.left, s) - evaluateAST(prevEval.ast.right, s);
+            const d2 = evaluateAST(currEval.ast.left, s) - evaluateAST(currEval.ast.right, s);
+            if (!Number.isFinite(d1) || !Number.isFinite(d2) || Math.abs(d2) < 1e-9) continue;
+            const r = d1 / d2;
+            if (ratio === null) ratio = r;
+            else if (Math.abs(r - ratio) > 1e-5) return { status: 'warn', message: 'Ellenőrizd a lépést!' };
+            valid++;
+          } catch (_) {}
+        }
+        if (valid >= 3) return { status: 'ok', message: 'Helyes lépés' };
       }
-      if (valid >= 3) return { status: 'ok', message: 'Helyes lépés' };
     }
 
     // Case 2: Both are symbolic expressions in the same single variable (e.g. expanding/simplifying)
@@ -1221,6 +1395,275 @@ window.MatLapEngine = (function () {
       return { kind: 'error', ast: null, display: err.message };
     }
     if (!ast) return { kind: 'empty', ast: null, display: '' };
+    return evaluateAstNode(ast, raw, scope);
+  }
+
+  function evaluateRelChain(ast, raw, scope) {
+    const parts = ast.parts;
+    const ops = ast.ops;
+    const allEq = ops.every(op => op === '=');
+
+    // Mixed or inequality chain: e.g. 1 < 2 <= 3 or 0 < x < 5
+    if (!allEq) {
+      const free = collectFreeVars(ast, scope.vars);
+      if (free.size === 0) {
+        try {
+          const vals = parts.map(p => evaluateAST(p, scope));
+          let ok = true;
+          for (let i = 0; i < ops.length; i++) {
+            const l = vals[i];
+            const r = vals[i + 1];
+            const op = ops[i];
+            if (isMatrix(l) || isMatrix(r)) {
+              if (!isMatrix(l) || !isMatrix(r)) { ok = false; break; }
+              if (op === '=') { if (!matEqual(l, r)) { ok = false; break; } }
+              else if (op === '!=') { if (matEqual(l, r)) { ok = false; break; } }
+              else { throw new Error(`Nem támogatott mátrix összehasonlítás: ${op}`); }
+            } else {
+              if (op === '=' && !(Math.abs(l - r) < 1e-8)) { ok = false; break; }
+              else if (op === '<' && !(l < r)) { ok = false; break; }
+              else if (op === '>' && !(l > r)) { ok = false; break; }
+              else if (op === '<=' && !(l <= r + 1e-10)) { ok = false; break; }
+              else if (op === '>=' && !(l >= r - 1e-10)) { ok = false; break; }
+              else if (op === '!=' && !(Math.abs(l - r) > 1e-10)) { ok = false; break; }
+            }
+          }
+          return { kind: 'check', ast, display: ok ? 'Igaz ✓' : 'Hamis ✗', isInfo: false };
+        } catch (err) {
+          return { kind: 'error', ast, display: err.message };
+        }
+      }
+      return { kind: 'symbolic', ast, display: 'Egyenlőtlenség-lánc', isInfo: true };
+    }
+
+    // All ops are '=': E_0 = E_1 = ... = E_k
+    // a. Function definition chain: f(x) = (x+1)^2 = x^2 + 2x + 1
+    if (parts[0].type === 'call' && !isKnownFuncName(parts[0].name) && parts[0].args.every(a => a.type === 'var')) {
+      const fnName = parts[0].name;
+      const params = parts[0].args.map(a => a.name);
+      const rhsParts = parts.slice(1);
+      const rhsFreeSet = new Set(params);
+      rhsParts.forEach(p => collectFreeVars(p, scope.vars, rhsFreeSet));
+      const testVars = Array.from(rhsFreeSet);
+      let allEquiv = true;
+      for (let i = 0; i < rhsParts.length - 1; i++) {
+        if (!areExpressionsEquivalent(rhsParts[i], rhsParts[i + 1], testVars, scope)) {
+          allEquiv = false;
+          break;
+        }
+      }
+      scope.funcs[fnName] = { params, body: rhsParts[rhsParts.length - 1] };
+      return {
+        kind: 'funcdef',
+        ast,
+        display: allEquiv
+          ? `${fnName}(${params.join(', ')}) definiálva ✓`
+          : `${fnName}(${params.join(', ')}) definiálva (⚠ eltérő lépés!)`,
+        isInfo: allEquiv,
+        canPlot: params.length === 1,
+        plotExpr: params.length === 1 ? `${fnName}(x)` : null
+      };
+    }
+
+    // b. Plottable curve chain: y = (x+1)^2 = x^2 + 2x + 1
+    if (parts[0].type === 'var' && parts[0].name === 'y') {
+      const rhsParts = parts.slice(1);
+      const rhsFree = new Set();
+      rhsParts.forEach(p => collectFreeVars(p, scope.vars, rhsFree));
+      if (rhsFree.size === 1 && rhsFree.has('x')) {
+        let allEquiv = true;
+        for (let i = 0; i < rhsParts.length - 1; i++) {
+          if (!areExpressionsEquivalent(rhsParts[i], rhsParts[i + 1], ['x'], scope)) {
+            allEquiv = false;
+            break;
+          }
+        }
+        return {
+          kind: 'curve',
+          ast,
+          display: allEquiv ? 'Függvény (rajzolható) ✓' : 'Függvény (⚠ eltérő lépés!)',
+          isInfo: allEquiv,
+          canPlot: true,
+          plotExpr: astToString(rhsParts[rhsParts.length - 1])
+        };
+      }
+    }
+
+    // c. Variable assignment chain: a = b = 5, or c = 3 + 4 = 7, or a = b = 2 + 3 = 5
+    let assignCount = 0;
+    while (
+      assignCount < parts.length - 1 &&
+      parts[assignCount].type === 'var' &&
+      parts[assignCount].name !== 'x' &&
+      !Object.prototype.hasOwnProperty.call(BUILTIN_CONSTANTS, parts[assignCount].name)
+    ) {
+      assignCount++;
+    }
+    if (assignCount >= 1) {
+      const targetNames = parts.slice(0, assignCount).map(p => p.name);
+      const hasUndefinedTarget = targetNames.some(
+        name => !(scope.vars && Object.prototype.hasOwnProperty.call(scope.vars, name))
+      );
+      const rhsParts = parts.slice(assignCount);
+      const rhsFree = new Set();
+      rhsParts.forEach(p => collectFreeVars(p, scope.vars, rhsFree));
+
+      if (hasUndefinedTarget && rhsFree.size === 0) {
+        try {
+          const rhsVals = rhsParts.map(p => evaluateAST(p, scope));
+          for (let i = 0; i < rhsVals.length - 1; i++) {
+            const a = rhsVals[i];
+            const b = rhsVals[i + 1];
+            if (isMatrix(a) && isMatrix(b)) {
+              if (!matEqual(a, b)) {
+                return { kind: 'check', ast, display: 'Hamis ✗ (mátrixok nem egyenlők)', isInfo: false };
+              }
+            } else if (typeof a === 'number' && typeof b === 'number') {
+              if (!(Math.abs(a - b) < 1e-8)) {
+                return {
+                  kind: 'check',
+                  ast,
+                  display: `Hamis (${formatPlainNumber(a)} ≠ ${formatPlainNumber(b)})`,
+                  isInfo: false
+                };
+              }
+            } else {
+              return { kind: 'check', ast, display: 'Hamis ✗', isInfo: false };
+            }
+          }
+          const finalVal = rhsVals[rhsVals.length - 1];
+          if (isMatrix(finalVal)) {
+            targetNames.forEach(name => { scope.vars[name] = finalVal; });
+            const label = targetNames.join(', ');
+            return {
+              kind: 'assign',
+              ast,
+              value: finalVal,
+              matrixValue: rhsParts.length === 1 && rhsParts[0].type === 'matrix' ? null : finalVal,
+              display: `${label} (${finalVal.rows}×${finalVal.cols}) mentve ✓`,
+              isInfo: rhsParts.length === 1 && rhsParts[0].type === 'matrix'
+            };
+          }
+          if (Number.isFinite(finalVal)) {
+            targetNames.forEach(name => { scope.vars[name] = finalVal; });
+            const label = targetNames.join(', ');
+            const isSimpleLit = rhsParts.length === 1 && (rhsParts[0].type === 'num' || (rhsParts[0].type === 'unary' && rhsParts[0].arg.type === 'num'));
+            return {
+              kind: 'assign',
+              ast,
+              value: finalVal,
+              display: isSimpleLit ? `${label} = ${formatPlainNumber(finalVal)} mentve` : `${label} = ${formatResultNumber(finalVal)} ✓`,
+              isInfo: isSimpleLit
+            };
+          }
+        } catch (err) {
+          if (raw.includes('[')) {
+            return { kind: 'error', ast, display: err.message };
+          }
+          /* fall through to equation chain */
+        }
+      }
+    }
+
+    // d. Numeric / Matrix equality chain (0 free vars): 2 + 3 = 1 + 4 = 5
+    const free = collectFreeVars(ast, scope.vars, new Set());
+    if (free.size === 0) {
+      try {
+        const vals = parts.map(p => evaluateAST(p, scope));
+        for (let i = 0; i < vals.length - 1; i++) {
+          const a = vals[i];
+          const b = vals[i + 1];
+          if (isMatrix(a) && isMatrix(b)) {
+            if (!matEqual(a, b)) {
+              return { kind: 'check', ast, display: 'Hamis ✗ (mátrixok nem egyenlők)', isInfo: false };
+            }
+          } else if (typeof a === 'number' && typeof b === 'number') {
+            if (!(Math.abs(a - b) < 1e-8)) {
+              return {
+                kind: 'check',
+                ast,
+                display: `Hamis (${formatPlainNumber(a)} ≠ ${formatPlainNumber(b)})`,
+                isInfo: false
+              };
+            }
+          } else {
+            return { kind: 'check', ast, display: 'Hamis ✗', isInfo: false };
+          }
+        }
+        const firstVal = vals[0];
+        if (isMatrix(firstVal)) {
+          return { kind: 'check', ast, value: firstVal, display: 'Igaz ✓ (mátrixok egyenlők)', isInfo: false };
+        }
+        return {
+          kind: 'check',
+          ast,
+          value: firstVal,
+          display: `Igaz (${formatPlainNumber(firstVal)})`,
+          isInfo: false
+        };
+      } catch (err) {
+        return { kind: 'error', ast, display: err.message };
+      }
+    }
+
+    // e. Equation chain in 1 free variable: 2(x + 3) = 2x + 6 = 14
+    if (free.size === 1) {
+      const v = Array.from(free)[0];
+      const solved = solveEquationChain(parts, v, scope);
+      return {
+        kind: 'equation',
+        ast,
+        freeVar: v,
+        roots: solved.roots,
+        display: `⇒ ${solved.display}`
+      };
+    }
+
+    // f. Multi-variable equality chain (e.g. algebraic identity (a+b)^2 = a^2 + 2ab + b^2 = ...)
+    const freeList = Array.from(free);
+    let allId = true;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (!areExpressionsEquivalent(parts[i], parts[i + 1], freeList, scope)) {
+        allId = false;
+        break;
+      }
+    }
+    if (allId) {
+      return { kind: 'check', ast, display: 'Azonosság ✓', isInfo: false };
+    }
+    return { kind: 'symbolic', ast, display: `${free.size} ismeretlenes egyenletlánc`, isInfo: true };
+  }
+
+  function evaluateAstNode(ast, raw, scope) {
+    if (!ast) return { kind: 'empty', ast: null, display: '' };
+
+    // 0. Multiple statements on one line separated by ';' or ',' (e.g. a = 5; b = 12 or x = 2, y = 3)
+    if (ast.type === 'stmt_list') {
+      const subResults = ast.items.map(item => evaluateAstNode(item, astToString(item), scope));
+      const firstErr = subResults.find(r => r.kind === 'error');
+      if (firstErr) return firstErr;
+
+      const displays = [];
+      subResults.forEach((r, idx) => {
+        if (!r.display) return;
+        if (idx > 0 && displays.length > 0 && displays[0].startsWith('⇒ ') && r.display.startsWith('⇒ ')) {
+          displays.push(r.display.slice(2));
+        } else {
+          displays.push(r.display);
+        }
+      });
+
+      const last = subResults[subResults.length - 1];
+      const allInfo = subResults.every(r => r.isInfo);
+      return {
+        kind: 'multi',
+        ast,
+        results: subResults,
+        value: last && typeof last.value === 'number' ? last.value : undefined,
+        display: displays.join(';  '),
+        isInfo: allInfo
+      };
+    }
 
     // 1. Explicit solve(...) — supports both equations AND linear systems solve(A, b)
     if (ast.type === 'call' && ast.name === 'solve' && ast.args.length >= 1) {
@@ -1240,6 +1683,12 @@ window.MatLapEngine = (function () {
         }
       }
       const target = ast.args[0];
+      if (target.type === 'rel_chain' && target.ops.every(op => op === '=')) {
+        const free = collectFreeVars(target, scope.vars, new Set());
+        const v = (ast.args[1] && ast.args[1].type === 'var') ? ast.args[1].name : (free.has('x') ? 'x' : Array.from(free)[0] || 'x');
+        const solved = solveEquationChain(target.parts, v, scope);
+        return { kind: 'equation', ast: target, freeVar: v, roots: solved.roots, display: `⇒ ${solved.display}` };
+      }
       const left = target.type === 'rel' ? target.left : target;
       const right = target.type === 'rel' ? target.right : numNode(0);
       const free = collectFreeVars(left, scope.vars, new Set());
@@ -1264,6 +1713,11 @@ window.MatLapEngine = (function () {
     if (ast.type === 'call' && ast.name === 'simplify' && ast.args.length === 1) {
       const sAst = simplifyAST(ast.args[0]);
       return { kind: 'symbolic', ast: sAst, display: `= ${astToString(sAst)}` };
+    }
+
+    // 3.5. Chained equalities / inequalities: a = b = c, 2(x+3) = 2x+6 = 14, 0 < x < 5
+    if (ast.type === 'rel_chain') {
+      return evaluateRelChain(ast, raw, scope);
     }
 
     // 4. Relational / Assignment / Function Definition

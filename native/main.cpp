@@ -861,11 +861,15 @@ static void HandleStartUpdateInstall() {
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION pi = {};
-    if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) {
+    if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
         g_isDirty = false;
         DestroyWindow(g_hwnd);
+    } else {
+        if (g_webview) {
+            g_webview->PostWebMessageAsString(L"UPDATE_STATUS:ERR:Nem siker\u00FClt elind\u00EDtani a friss\u00EDt\u0151t.");
+        }
     }
 }
 

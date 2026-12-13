@@ -4,8 +4,8 @@
 1 RT_MANIFEST "matlap.manifest"
 
 1 VERSIONINFO
-FILEVERSION 1,1,0,0
-PRODUCTVERSION 1,1,0,0
+FILEVERSION 1,1,1,0
+PRODUCTVERSION 1,1,1,0
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
@@ -13,11 +13,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "MatLap"
       VALUE "FileDescription", "MatLap - Matematikai jegyzetelő és feladatmegoldó"
-      VALUE "FileVersion", "1.1.0.0"
+      VALUE "FileVersion", "1.1.1.0"
       VALUE "InternalName", "MatLap"
       VALUE "OriginalFilename", "MatLap.exe"
       VALUE "ProductName", "MatLap"
-      VALUE "ProductVersion", "1.1.0.0"
+      VALUE "ProductVersion", "1.1.1.0"
     END
   END
   BLOCK "VarFileInfo"

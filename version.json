@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "releasedAt": "2026-12-13",
-  "notes": "Több egyenlőség egy sorban (láncolt egyenlőségek, egyenletláncok, pontosvesszővel/vesszővel elválasztott kifejezések), Export menü (PDF/Markdown/LaTeX), Megtekintés mód, gyorsgombok és többsoros formázás."
+  "notes": "Automatikus frissítő javítása (Windows CreateProcessW hiba és UTF-8 ékezetes karakterek megjelenítése), több egyenlőség egy sorban támogatása."
 }

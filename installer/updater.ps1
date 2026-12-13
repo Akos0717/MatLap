@@ -6,6 +6,8 @@
 
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $repoRaw = "https://raw.githubusercontent.com/Akos0717/MatLap/main"
 $zipUrl  = "https://github.com/Akos0717/MatLap/archive/refs/heads/main.zip"
@@ -13,7 +15,7 @@ $zipUrl  = "https://github.com/Akos0717/MatLap/archive/refs/heads/main.zip"
 function Get-LocalVersion($dir) {
     $vf = Join-Path $dir "version.json"
     if (Test-Path $vf) {
-        try { return (Get-Content $vf -Raw | ConvertFrom-Json).version } catch {}
+        try { return (Get-Content $vf -Raw -Encoding UTF8 | ConvertFrom-Json).version } catch {}
     }
     return "1.0.0"
 }
@@ -33,7 +35,10 @@ function Compare-SemVer($a, $b) {
 if ($Action -eq "check") {
     try {
         $localVer = Get-LocalVersion $AppDir
-        $remote = Invoke-RestMethod -Uri "$repoRaw/version.json" -TimeoutSec 8
+        $wc = New-Object System.Net.WebClient
+        $wc.Encoding = [System.Text.Encoding]::UTF8
+        $jsonText = $wc.DownloadString("$repoRaw/version.json")
+        $remote = $jsonText | ConvertFrom-Json
         $remoteVer = [string]$remote.version
         $notes = ([string]$remote.notes) -replace "`r?`n", " "
         if ((Compare-SemVer $localVer $remoteVer) -lt 0) {
@@ -70,10 +75,21 @@ if ($Action -eq "install") {
         if (-not $extracted) { throw "Üres frissítési csomag." }
         $src = $extracted.FullName
 
-        # Update core app files cleanly
+        # Update core app files cleanly (with retry in case MatLap.exe handle is still releasing)
         foreach ($f in @("MatLap.exe", "index.html", "styles.css", "version.json")) {
             $p = Join-Path $src $f
-            if (Test-Path $p) { Copy-Item $p (Join-Path $AppDir $f) -Force }
+            if (Test-Path $p) {
+                $dst = Join-Path $AppDir $f
+                for ($try = 0; $try -lt 10; $try++) {
+                    try {
+                        Copy-Item $p $dst -Force
+                        break
+                    } catch {
+                        if ($try -eq 9) { throw }
+                        Start-Sleep -Milliseconds 300
+                    }
+                }
+            }
         }
         if (Test-Path (Join-Path $src "js")) {
             New-Item -ItemType Directory -Path (Join-Path $AppDir "js") -Force | Out-Null
@@ -82,6 +98,13 @@ if ($Action -eq "install") {
         if (Test-Path (Join-Path $src "installer\updater.ps1")) {
             New-Item -ItemType Directory -Path (Join-Path $AppDir "installer") -Force | Out-Null
             Copy-Item (Join-Path $src "installer\updater.ps1") (Join-Path $AppDir "installer\updater.ps1") -Force
+        }
+
+        # Update DisplayVersion in Windows Uninstall registry entry if present
+        $uninstKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MatLap"
+        if (Test-Path $uninstKey) {
+            $newVer = Get-LocalVersion $AppDir
+            Set-ItemProperty -Path $uninstKey -Name "DisplayVersion" -Value $newVer -ErrorAction SilentlyContinue
         }
 
         Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue

@@ -705,6 +705,7 @@
     doc.pages.forEach((page, idx) => {
       const tab = document.createElement('div');
       tab.className = 'page-tab' + (page.id === activePageId ? ' active' : '');
+      tab.dataset.pageId = page.id;
       tab.setAttribute('role', 'tab');
       tab.title = 'Kattints a váltáshoz · Dupla kattintás: átnevezés';
 
@@ -3767,10 +3768,618 @@
     if (hasNativeBridge()) window.chrome.webview.postMessage('DO_UPDATE');
   });
 
+  // ===== Custom Context Menu =====
+  function duplicateBlockIds(ids) {
+    if (isViewMode || !ids || ids.length === 0) return;
+    const idSet = new Set(ids);
+    let lastNewId = null;
+    doc.pages.forEach(page => {
+      const nextBlocks = [];
+      page.blocks.forEach(b => {
+        nextBlocks.push(b);
+        if (idSet.has(b.id)) {
+          const clone = JSON.parse(JSON.stringify(b));
+          clone.id = uid();
+          nextBlocks.push(clone);
+          lastNewId = clone.id;
+        }
+      });
+      page.blocks = nextBlocks;
+    });
+    if (lastNewId) {
+      clearBlockSelection();
+      focusedBlockId = lastNewId;
+      persistLocal();
+      renderPages();
+      recalculateAll();
+      focusBlockInput(lastNewId);
+      showToast(ids.length > 1 ? `${ids.length} blokk duplikálva` : 'Sor duplikálva');
+    }
+  }
+
+  function convertBlockType(blockId, newType) {
+    if (isViewMode) return;
+    const loc = findBlockLocation(blockId);
+    if (!loc || loc.block.type === newType) return;
+    loc.block.type = newType;
+    persistLocal();
+    renderPages();
+    recalculateAll();
+    focusBlockInput(blockId);
+  }
+
+  function initContextMenu() {
+    const $ctxMenu = document.getElementById('ctx-menu');
+    if (!$ctxMenu) return;
+
+    let open = false;
+    let activeIdx = -1;
+
+    function closeMenu() {
+      if (!open) return;
+      open = false;
+      activeIdx = -1;
+      $ctxMenu.classList.add('hidden');
+      $ctxMenu.innerHTML = '';
+    }
+
+    function getFocusableItems() {
+      return Array.from($ctxMenu.querySelectorAll('.ctx-item:not(:disabled)'));
+    }
+
+    function setActiveItem(idx) {
+      const items = getFocusableItems();
+      items.forEach(el => el.classList.remove('active'));
+      if (idx >= 0 && idx < items.length) {
+        activeIdx = idx;
+        items[idx].classList.add('active');
+      } else {
+        activeIdx = -1;
+      }
+    }
+
+    function renderEntries(entries) {
+      $ctxMenu.innerHTML = '';
+      entries.forEach(entry => {
+        if (!entry) return;
+        if (entry.type === 'divider') {
+          const d = document.createElement('div');
+          d.className = 'ctx-divider';
+          $ctxMenu.appendChild(d);
+          return;
+        }
+        if (entry.type === 'header') {
+          const h = document.createElement('div');
+          h.className = 'ctx-header';
+          h.textContent = entry.label;
+          $ctxMenu.appendChild(h);
+          return;
+        }
+        if (entry.type === 'strip') {
+          const strip = document.createElement('div');
+          strip.className = 'ctx-strip';
+          entry.buttons.forEach(b => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'ctx-strip-btn' + (b.active ? ' is-on' : '');
+            btn.innerHTML = b.html || escapeHtml(b.label || '');
+            if (b.title) btn.title = b.title;
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              closeMenu();
+              if (b.action) b.action();
+            });
+            strip.appendChild(btn);
+          });
+          $ctxMenu.appendChild(strip);
+          return;
+        }
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ctx-item' + (entry.danger ? ' danger' : '');
+        btn.setAttribute('role', 'menuitem');
+        if (entry.disabled) btn.disabled = true;
+
+        const left = document.createElement('span');
+        left.className = 'ctx-item-left';
+        const icon = document.createElement('span');
+        icon.className = 'ctx-icon';
+        icon.textContent = entry.icon || '';
+        const lbl = document.createElement('span');
+        lbl.className = 'ctx-label';
+        lbl.textContent = entry.label;
+        left.appendChild(icon);
+        left.appendChild(lbl);
+        btn.appendChild(left);
+
+        if (entry.kbd) {
+          const kbd = document.createElement('span');
+          kbd.className = 'ctx-kbd';
+          kbd.textContent = entry.kbd;
+          btn.appendChild(kbd);
+        }
+
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (entry.disabled) return;
+          closeMenu();
+          if (entry.action) entry.action();
+        });
+        $ctxMenu.appendChild(btn);
+      });
+    }
+
+    function openAt(clientX, clientY, entries) {
+      // Remove leading/trailing/consecutive dividers
+      const cleaned = [];
+      entries.forEach(it => {
+        if (!it) return;
+        if (it.type === 'divider') {
+          if (cleaned.length === 0 || cleaned[cleaned.length - 1].type === 'divider') return;
+        }
+        cleaned.push(it);
+      });
+      while (cleaned.length > 0 && cleaned[cleaned.length - 1].type === 'divider') cleaned.pop();
+      if (cleaned.length === 0) return;
+
+      renderEntries(cleaned);
+      $ctxMenu.classList.remove('hidden');
+      open = true;
+      activeIdx = -1;
+
+      // Smart viewport positioning
+      const mw = $ctxMenu.offsetWidth;
+      const mh = $ctxMenu.offsetHeight;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const pad = 8;
+      let left = clientX;
+      let top = clientY;
+      if (left + mw + pad > vw) left = Math.max(pad, vw - mw - pad);
+      if (top + mh + pad > vh) top = Math.max(pad, vh - mh - pad);
+      $ctxMenu.style.left = left + 'px';
+      $ctxMenu.style.top = top + 'px';
+    }
+
+    function pasteIntoInput(inputEl, blockId) {
+      if (!navigator.clipboard || !navigator.clipboard.readText) {
+        showToast('Használd a Ctrl+V billentyűkombinációt a beillesztéshez');
+        return;
+      }
+      navigator.clipboard.readText().then(text => {
+        if (!text) return;
+        if (inputEl && !inputEl.readOnly) {
+          const s = inputEl.selectionStart ?? inputEl.value.length;
+          const e = inputEl.selectionEnd ?? inputEl.value.length;
+          inputEl.value = inputEl.value.slice(0, s) + text + inputEl.value.slice(e);
+          inputEl.selectionStart = inputEl.selectionEnd = s + text.length;
+          inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+          inputEl.focus();
+        } else if (blockId) {
+          const loc = findBlockLocation(blockId);
+          if (loc && (loc.block.type === 'math' || loc.block.type === 'text' || loc.block.type === 'heading')) {
+            loc.block.content = (loc.block.content || '') + text;
+            persistLocal();
+            renderPages();
+            recalculateAll();
+            focusBlockInput(blockId);
+          }
+        }
+      }).catch(() => {
+        showToast('A böngésző blokkolta a vágólap olvasását — használd a Ctrl+V-t');
+      });
+    }
+
+    document.addEventListener('contextmenu', (e) => {
+      // Whiteboard canvas handles right-click pan/cancel itself
+      if (e.target.closest('#wb-canvas')) return;
+
+      e.preventDefault();
+
+      // 1. Page tab context menu
+      const pageTab = e.target.closest('.page-tab');
+      if (pageTab && pageTab.dataset.pageId) {
+        const pid = pageTab.dataset.pageId;
+        const page = doc.pages.find(p => p.id === pid);
+        const entries = [
+          { type: 'header', label: page ? page.name : 'Lap' }
+        ];
+        if (!isViewMode) {
+          entries.push(
+            {
+              icon: '✏',
+              label: 'Lap átnevezése',
+              action: () => pageTab.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+            },
+            {
+              icon: '＋',
+              label: 'Új lap hozzáadása',
+              action: () => addNewPage()
+            }
+          );
+          if (doc.pages.length > 1) {
+            entries.push(
+              { type: 'divider' },
+              {
+                icon: '🗑',
+                label: 'Lap törlése',
+                danger: true,
+                action: () => removePage(pid)
+              }
+            );
+          }
+        } else {
+          entries.push({
+            icon: '✏',
+            label: 'Szerkesztés mód',
+            kbd: 'Ctrl+E',
+            action: () => setViewMode(false)
+          });
+        }
+        openAt(e.clientX, e.clientY, entries);
+        return;
+      }
+
+      // 2. Document block context menu
+      const row = e.target.closest('.block-row');
+      if (row && row.dataset.id) {
+        const blockId = row.dataset.id;
+        const loc = findBlockLocation(blockId);
+        if (!loc) return;
+        const block = loc.block;
+
+        // 2a. Multi-block selection menu if right-clicked on one of multiple selected blocks
+        if (selectedBlockIds.size > 1 && selectedBlockIds.has(blockId)) {
+          const selIds = Array.from(selectedBlockIds);
+          const entries = [
+            { type: 'header', label: `${selIds.length} elem kijelölve` },
+            {
+              icon: '📋',
+              label: 'Kijelölt blokkok másolása',
+              kbd: 'Ctrl+C',
+              action: () => {
+                const lines = getAllBlocks()
+                  .filter(i => selectedBlockIds.has(i.block.id))
+                  .map(i => i.block.content || '')
+                  .filter(Boolean)
+                  .join('\n');
+                navigator.clipboard?.writeText(lines).then(() => showToast('Kijelölt blokkok másolva'));
+              }
+            }
+          ];
+          if (!isViewMode) {
+            entries.push(
+              {
+                icon: '📑',
+                label: 'Kijelöltek duplikálása',
+                action: () => duplicateBlockIds(selIds)
+              },
+              { type: 'divider' },
+              {
+                type: 'strip',
+                buttons: [
+                  { html: '<strong>B</strong>', title: 'Félkövér', action: () => applyBold() },
+                  { html: '<em>I</em>', title: 'Dőlt', action: () => applyItalic() },
+                  { html: '<u>U</u>', title: 'Aláhúzott', action: () => applyUnderline() },
+                  { html: '⬅', title: 'Balra igazítás', action: () => updateFocusedBlockStyle(s => { s.align = 'left'; }) },
+                  { html: '⬌', title: 'Középre igazítás', action: () => updateFocusedBlockStyle(s => { s.align = 'center'; }) },
+                  { html: '➡', title: 'Jobbra igazítás', action: () => updateFocusedBlockStyle(s => { s.align = 'right'; }) }
+                ]
+              },
+              { type: 'divider' },
+              {
+                icon: '↑',
+                label: 'Mozgatás fel',
+                kbd: 'Alt+↑',
+                action: () => moveBlocksByKeyboard(-1)
+              },
+              {
+                icon: '↓',
+                label: 'Mozgatás le',
+                kbd: 'Alt+↓',
+                action: () => moveBlocksByKeyboard(1)
+              },
+              { type: 'divider' },
+              {
+                icon: '🗑',
+                label: `Kijelöltek törlése (${selIds.length})`,
+                kbd: 'Del',
+                danger: true,
+                action: () => deleteSelectedBlocks()
+              }
+            );
+          }
+          openAt(e.clientX, e.clientY, entries);
+          return;
+        }
+
+        // 2b. Single block context menu
+        setFocusedBlock(blockId);
+        const inputEl = e.target.closest('input, textarea') || row.querySelector('input, textarea');
+        const hasInputSel = !!(inputEl && inputEl.selectionStart !== inputEl.selectionEnd);
+        const selText = hasInputSel ? inputEl.value.slice(inputEl.selectionStart, inputEl.selectionEnd) : '';
+        const entries = [];
+
+        // Clipboard actions
+        entries.push(
+          {
+            icon: '✂',
+            label: 'Kivágás',
+            kbd: 'Ctrl+X',
+            disabled: isViewMode || !hasInputSel,
+            action: () => {
+              if (!inputEl || !hasInputSel) return;
+              const s = inputEl.selectionStart, en = inputEl.selectionEnd;
+              navigator.clipboard?.writeText(selText);
+              inputEl.value = inputEl.value.slice(0, s) + inputEl.value.slice(en);
+              inputEl.selectionStart = inputEl.selectionEnd = s;
+              inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+              inputEl.focus();
+            }
+          },
+          {
+            icon: '📋',
+            label: hasInputSel ? 'Kijelölés másolása' : 'Sor másolása',
+            kbd: 'Ctrl+C',
+            disabled: !hasInputSel && !(block.content || '').trim(),
+            action: () => {
+              const txt = hasInputSel ? selText : (block.content || '');
+              navigator.clipboard?.writeText(txt).then(() => showToast('Vágólapra másolva'));
+            }
+          },
+          {
+            icon: '📥',
+            label: 'Beillesztés',
+            kbd: 'Ctrl+V',
+            disabled: isViewMode || (block.type !== 'math' && block.type !== 'text' && block.type !== 'heading' && block.type !== 'graph'),
+            action: () => pasteIntoInput(inputEl, blockId)
+          }
+        );
+
+        // Math-specific smart actions
+        if (block.type === 'math' && (block.content || '').trim()) {
+          const { results } = window.MatLapEngine.evaluateDocument(getAllBlocks().map(i => i.block), false);
+          const ev = results.get(blockId);
+          entries.push({ type: 'divider' });
+          entries.push({
+            icon: '∑',
+            label: 'LaTeX másolása',
+            action: () => {
+              const tex = window.MatLapRenderer.toLatex(block.content);
+              navigator.clipboard?.writeText(tex).then(() => showToast('LaTeX vágólapra másolva!'));
+            }
+          });
+          if (ev && ev.display && ev.kind !== 'error' && ev.kind !== 'empty') {
+            entries.push({
+              icon: '=',
+              label: 'Eredmény másolása',
+              action: () => {
+                const clean = ev.display.replace(/^[=⇒]\s*/, '');
+                navigator.clipboard?.writeText(clean).then(() => showToast('Eredmény másolva!'));
+              }
+            });
+          }
+          if (!isViewMode && ev && ev.canPlot && ev.plotExpr) {
+            entries.push({
+              icon: '📈',
+              label: 'Grafikon beszúrása alá',
+              action: () => insertBlockAfter(blockId, 'graph', ev.plotExpr)
+            });
+          }
+        }
+
+        // Inline math wrap for selected text in text block
+        if (!isViewMode && block.type === 'text' && hasInputSel) {
+          entries.push(
+            { type: 'divider' },
+            {
+              icon: '$',
+              label: 'Képletbe foglalás ($...$)',
+              action: () => {
+                inputEl.focus();
+                wrapTextSelection('$', '$');
+              }
+            }
+          );
+        }
+
+        // Formatting & alignment quick strip
+        if (!isViewMode && (block.type === 'math' || block.type === 'text' || block.type === 'heading')) {
+          const st = block.style || {};
+          const effAlign = getEffectiveAlign(block);
+          const stripBtns = [];
+          if (block.type === 'text' || block.type === 'heading') {
+            stripBtns.push(
+              { html: '<strong>B</strong>', title: 'Félkövér', active: !!st.bold, action: () => applyBold() },
+              { html: '<em>I</em>', title: 'Dőlt', active: !!st.italic, action: () => applyItalic() },
+              { html: '<u>U</u>', title: 'Aláhúzott', active: !!st.underline, action: () => applyUnderline() }
+            );
+          }
+          stripBtns.push(
+            { html: '⬅', title: 'Balra igazítás', active: effAlign === 'left', action: () => updateFocusedBlockStyle(s => { s.align = 'left'; }) },
+            { html: '⬌', title: 'Középre igazítás', active: effAlign === 'center', action: () => updateFocusedBlockStyle(s => { s.align = 'center'; }) },
+            { html: '➡', title: 'Jobbra igazítás', active: effAlign === 'right', action: () => updateFocusedBlockStyle(s => { s.align = 'right'; }) }
+          );
+          entries.push({ type: 'divider' }, { type: 'strip', buttons: stripBtns });
+
+          // Type conversion strip
+          entries.push({
+            type: 'strip',
+            buttons: [
+              { label: '∑ Képlet', title: 'Átalakítás képlet sorrá', active: block.type === 'math', action: () => convertBlockType(blockId, 'math') },
+              { label: 'T Szöveg', title: 'Átalakítás szöveggé', active: block.type === 'text', action: () => convertBlockType(blockId, 'text') },
+              { label: 'H Cím', title: 'Átalakítás fejezetcímmé', active: block.type === 'heading', action: () => convertBlockType(blockId, 'heading') }
+            ]
+          });
+        }
+
+        // Insert & block structure actions
+        if (!isViewMode) {
+          entries.push(
+            { type: 'divider' },
+            {
+              icon: '＋',
+              label: 'Képlet sor beszúrása alá',
+              kbd: 'Enter',
+              action: () => insertBlockAfter(blockId, 'math', '')
+            },
+            {
+              icon: '¶',
+              label: 'Szöveg beszúrása alá',
+              action: () => insertBlockAfter(blockId, 'text', '')
+            },
+            {
+              type: 'strip',
+              buttons: [
+                { label: 'H Cím', title: 'Fejezetcím beszúrása alá', action: () => insertBlockAfter(blockId, 'heading', '') },
+                { label: '⊞ Tábla', title: 'Táblázat beszúrása alá', action: () => insertTableBlock() },
+                { label: '📈 Graf', title: 'Grafikon beszúrása alá', action: () => insertBlockAfter(blockId, 'graph', 'x^2') },
+                { label: '🖼 Kép', title: 'Kép beszúrása', action: () => $fileInsertImage.click() }
+              ]
+            },
+            { type: 'divider' },
+            {
+              icon: '📑',
+              label: 'Sor duplikálása',
+              action: () => duplicateBlockIds([blockId])
+            },
+            {
+              icon: '↑',
+              label: 'Mozgatás fel',
+              kbd: 'Alt+↑',
+              action: () => moveBlocksByKeyboard(-1)
+            },
+            {
+              icon: '↓',
+              label: 'Mozgatás le',
+              kbd: 'Alt+↓',
+              action: () => moveBlocksByKeyboard(1)
+            },
+            { type: 'divider' },
+            {
+              icon: '🗑',
+              label: 'Sor törlése',
+              kbd: 'Del',
+              danger: true,
+              action: () => removeBlock(blockId)
+            }
+          );
+        }
+
+        openAt(e.clientX, e.clientY, entries);
+        return;
+      }
+
+      // 3. General / empty page context menu
+      const sheet = e.target.closest('.paper-sheet');
+      const targetPageId = (sheet && sheet.dataset.pageId) || activePageId;
+      const entries = [];
+      if (!isViewMode) {
+        entries.push(
+          { type: 'header', label: 'Beszúrás' },
+          {
+            icon: '∑',
+            label: 'Új képlet sor',
+            action: () => insertBlockAfter(null, 'math', '', targetPageId)
+          },
+          {
+            icon: '¶',
+            label: 'Új szöveg / magyarázat',
+            action: () => insertBlockAfter(null, 'text', '', targetPageId)
+          },
+          {
+            icon: 'H',
+            label: 'Új fejezetcím',
+            action: () => insertBlockAfter(null, 'heading', '', targetPageId)
+          },
+          {
+            type: 'strip',
+            buttons: [
+              { label: '⊞ Tábla', title: 'Táblázat beszúrása', action: () => insertTableBlock() },
+              { label: '📈 Graf', title: 'Grafikon beszúrása', action: () => insertBlockAfter(null, 'graph', 'x^2', targetPageId) },
+              { label: '🖼 Kép', title: 'Kép beszúrása', action: () => $fileInsertImage.click() }
+            ]
+          },
+          { type: 'divider' },
+          {
+            icon: '📄',
+            label: 'Új lap hozzáadása',
+            action: () => addNewPage()
+          },
+          {
+            icon: '⬚',
+            label: 'Összes blokk kijelölése',
+            kbd: 'Ctrl+A',
+            action: () => selectAllVisibleBlocks()
+          }
+        );
+      }
+
+      entries.push(
+        { type: 'divider' },
+        {
+          icon: isViewMode ? '✏' : '👁',
+          label: isViewMode ? 'Szerkesztés mód' : 'Megtekintés mód',
+          kbd: 'Ctrl+E',
+          action: () => setViewMode(!isViewMode)
+        },
+        {
+          icon: '⌘',
+          label: 'Parancspaletta',
+          kbd: 'Ctrl+K',
+          action: () => openCmdPalette()
+        },
+        {
+          icon: '↗',
+          label: 'Exportálás (PDF / MD / LaTeX)…',
+          action: () => openExportModal('pdf')
+        },
+        {
+          icon: '🎨',
+          label: 'Téma váltása (Világos / Sötét)',
+          action: () => toggleTheme()
+        }
+      );
+
+      openAt(e.clientX, e.clientY, entries);
+    });
+
+    // Dismiss menu on outside click, Escape, scroll, blur, resize
+    document.addEventListener('mousedown', (e) => {
+      if (open && !e.target.closest('#ctx-menu')) closeMenu();
+    });
+    window.addEventListener('blur', closeMenu);
+    window.addEventListener('resize', closeMenu);
+    $editorViewport.addEventListener('scroll', closeMenu, { passive: true });
+
+    document.addEventListener('keydown', (e) => {
+      if (!open) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeMenu();
+        return;
+      }
+      const items = getFocusableItems();
+      if (items.length === 0) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveItem((activeIdx + 1) % items.length);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveItem((activeIdx - 1 + items.length) % items.length);
+      } else if (e.key === 'Enter' && activeIdx >= 0) {
+        e.preventDefault();
+        items[activeIdx].click();
+      }
+    });
+  }
+
   // Boot
   initTheme();
   initWhiteboard();
   initCollaboration();
+  initContextMenu();
   loadSettings();
   loadRibbon();
   renderRibbon();

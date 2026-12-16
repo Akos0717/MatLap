@@ -4,27 +4,30 @@ set -euo pipefail
 APP_BUNDLE="$HOME/Applications/MatLap.app"
 RES_DIR="$APP_BUNDLE/Contents/Resources/app"
 MACOS_DIR="$APP_BUNDLE/Contents/MacOS"
-REPO_ZIP="https://github.com/Akos0717/MatLap/archive/refs/heads/main.zip"
+REPO_TARBALL="https://github.com/Akos0717/MatLap/archive/refs/heads/main.tar.gz"
 
 echo "=== MatLap Telepito (macOS) ==="
 mkdir -p "$RES_DIR/js" "$MACOS_DIR"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SRC_DIR="$(dirname "$SCRIPT_DIR")"
+SRC_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  SRC_DIR="$(dirname "$SCRIPT_DIR")"
+fi
 
-if [[ -f "$SRC_DIR/index.html" && -d "$SRC_DIR/js" ]]; then
+if [[ -n "$SRC_DIR" && -f "$SRC_DIR/index.html" && -d "$SRC_DIR/js" ]]; then
   echo "Helyi fajlok masolasa..."
   cp -f "$SRC_DIR/index.html" "$SRC_DIR/styles.css" "$SRC_DIR/version.json" "$RES_DIR/"
   cp -f "$SRC_DIR/js/"*.js "$RES_DIR/js/"
 else
   echo "MatLap letoltese GitHubrol..."
   TMP_DIR="$(mktemp -d)"
-  curl -fsSL "$REPO_ZIP" -o "$TMP_DIR/matlap.zip"
-  unzip -qo "$TMP_DIR/matlap.zip" -d "$TMP_DIR"
-  UNPACKED="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-  cp -f "$UNPACKED/index.html" "$UNPACKED/styles.css" "$UNPACKED/version.json" "$RES_DIR/"
-  cp -f "$UNPACKED/js/"*.js "$RES_DIR/js/"
-  rm -rf "$TMP_DIR"
+  trap 'rm -rf "$TMP_DIR"' EXIT
+  curl -fsSL "$REPO_TARBALL" -o "$TMP_DIR/matlap.tar.gz"
+  mkdir -p "$TMP_DIR/src"
+  tar -xzf "$TMP_DIR/matlap.tar.gz" --strip-components=1 -C "$TMP_DIR/src"
+  cp -f "$TMP_DIR/src/index.html" "$TMP_DIR/src/styles.css" "$TMP_DIR/src/version.json" "$RES_DIR/"
+  cp -f "$TMP_DIR/src/js/"*.js "$RES_DIR/js/"
 fi
 
 # Create Info.plist with .matlap document association
@@ -55,6 +58,8 @@ EOF
 # Create launcher executable
 cat > "$MACOS_DIR/MatLap" << 'EOF'
 #!/usr/bin/env bash
+set -euo pipefail
+
 DIR="$(cd "$(dirname "$0")/../Resources/app" && pwd)"
 
 if [[ "${1:-}" == "--update" ]]; then

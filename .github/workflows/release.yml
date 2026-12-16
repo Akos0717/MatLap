@@ -24,7 +24,7 @@ jobs:
             ## MatLap ${{ github.ref_name }}
 
             ### Telepítés
-            - **Windows:** Töltsd le és indítsd el a **`MatLap-Setup-1.1.1.exe`** telepítőt (vagy futtasd közvetlenül a `MatLap.exe`-t).
+            - **Windows:** Töltsd le és indítsd el a **`MatLap-Setup-1.2.0.exe`** telepítőt (vagy futtasd közvetlenül a `MatLap.exe`-t).
             - **Linux:**
               ```bash
               curl -fsSL https://raw.githubusercontent.com/Akos0717/MatLap/main/installer/install-linux.sh | bash

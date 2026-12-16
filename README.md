@@ -14,7 +14,7 @@
 ## Telepítés
 
 ### Windows (`.exe` telepítő)
-1. Töltsd le és indítsd el a **`MatLap-Setup-1.1.1.exe`** telepítőt a [Releases](https://github.com/Akos0717/MatLap/releases) oldalról!
+1. Töltsd le és indítsd el a **`MatLap-Setup-1.2.0.exe`** telepítőt a [Releases](https://github.com/Akos0717/MatLap/releases) oldalról!
    - Rendszergazdai jog nélkül telepít a `%LOCALAPPDATA%\MatLap\App` mappába,
    - létrehozza az **Asztal** és **Start Menü** parancsikonokat,
    - beállítja a **`.matlap`** fájltársítást,

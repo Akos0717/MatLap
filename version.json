@@ -1,5 +1,5 @@
 {
-  "version": "1.1.1",
-  "releasedAt": "2026-12-13",
-  "notes": "Automatikus frissítő javítása (Windows CreateProcessW hiba és UTF-8 ékezetes karakterek megjelenítése), több egyenlőség egy sorban támogatása."
+  "version": "1.2.0",
+  "releasedAt": "2026-12-16",
+  "notes": "Egyedi jobbklikk kontextusmenü blokkokhoz és oldalakhoz (duplikálás, blokktípus-váltás, gyors formázás)."
 }
